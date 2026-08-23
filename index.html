@@ -2534,6 +2534,7 @@ function rManager(){
     <button class="tab-btn ${mtab===1?"on":""}" onclick="setMT(1)">📅 לוח</button>
     <button class="tab-btn ${mtab===2?"on":""}" onclick="setMT(2)">התראות${alerts.length?" 🔴":""}</button>
     <button class="tab-btn ${mtab===3?"on":""}" onclick="setMT(3)">הזמנות</button>
+    <button class="tab-btn ${mtab===7?"on":""}" onclick="setMT(7)">📦 סופק</button>
     <button class="tab-btn ${mtab===4?"on":""}" onclick="setMT(4)">🤖 AI</button>
     <button class="tab-btn ${mtab===5?"on":""}" onclick="setMT(5)">סדרנים</button>
     <button class="tab-btn ${mtab===6?"on":""}" onclick="setMT(6)">⚙️</button>
@@ -2608,6 +2609,10 @@ function rManager(){
     })()}
   </div>
 
+  <!-- 7: סופק (ארכיון) -->
+  <div class="tab-pane ${mtab===7?"on":""}">
+    ${rDeliveredArchive()}
+  </div>
   <!-- 4: AI -->
   <div class="tab-pane ${mtab===4?"on":""}">
     ${rAIOptimizer(orders)}
@@ -2661,7 +2666,12 @@ function rManager(){
   </div>`;
 }
 
-function setMT(n){ mtab=n; renderRole("manager"); if(n===6) rAgList(); }
+function setMT(n){
+  mtab=n;
+  renderRole("manager");
+  if(n===6) rAgList();
+  if(n===7){ syncArchiveFromCloud().then(()=>{ if(mtab===7) renderRole("manager"); }); }
+}
 function setMgrF(f){ mgrFilter=f; renderRole("manager"); }
 function setDT(n){ dtab=n; renderRole("driver"); }
 

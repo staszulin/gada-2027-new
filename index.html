@@ -1610,7 +1610,38 @@ async function fbPatch(fbKey,patch){
     });
   }catch(e){console.error("FB patch error",e);}
 }
-
+// ════════ Firebase Archive (delivered orders, shared across devices) ════════
+const ARCHIVE_URL = FB_URL.replace(/\/orders$/,"/archive");
+async function fbArchiveSave(fbKey,order){
+  try{
+    const clean={...order}; delete clean._fbKey;
+    await fetch(ARCHIVE_URL+"/"+fbKey+".json",{
+      method:"PUT",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify(clean)
+    });
+  }catch(e){console.error("FB archive save error",e);}
+}
+async function fbArchiveLoad(){
+  try{
+    const r=await fetch(ARCHIVE_URL+".json");
+    const data=await r.json();
+    if(!data) return [];
+    return Object.entries(data).map(([fbKey,o])=>{o._fbKey=fbKey;return o;});
+  }catch(e){console.error("FB archive load error",e);return [];}
+}
+async function syncArchiveFromCloud(){
+  const cloud=await fbArchiveLoad();
+  const byMonth={};
+  cloud.forEach(o=>{
+    const ms=o.deliveredMs||0;
+    const monthKey="gada_arch_"+(ms?new Date(ms).toISOString().slice(0,7):"unknown");
+    (byMonth[monthKey]=byMonth[monthKey]||[]).push(o);
+  });
+  Object.keys(localStorage).filter(k=>k.startsWith("gada_arch_")).forEach(k=>localStorage.removeItem(k));
+  Object.entries(byMonth).forEach(([k,arr])=>localStorage.setItem(k,JSON.stringify(arr)));
+  return cloud;
+}
 // Legacy sync wrappers (keep for compatibility)
 const load=()=>{ try{return JSON.parse(localStorage.getItem(SK))||[];}catch{return[];} };
 const save=a=>localStorage.setItem(SK,JSON.stringify(a));
@@ -2186,7 +2217,11 @@ function rWarehouse(){
     ${rAlerts(alerts)}
   </div>`;
 }
-function setWT(n){ wtab=n; renderRole("warehouse"); }
+function setWT(n){
+  wtab=n;
+  renderRole("warehouse");
+  if(n===2){ syncArchiveFromCloud().then(()=>{ if(wtab===2) renderRole("warehouse"); }); }
+}
 function setWF(f){ wf=f; renderRole("warehouse"); }
 
 // ════════════════════════════════
@@ -2681,14 +2716,15 @@ function markDelivered(id){
   const updated=orders.filter(x=>x.id!==id);
   save(updated);
   
-  // Remove from Firebase
+  // Move from Firebase "orders" to shared Firebase "archive" so every device sees it
+  const fbKey=o._fbKey||o.id;
+  fbArchiveSave(fbKey,o);
   if(o._fbKey) fbDelete(o._fbKey);
   else fbSave(updated);
   
   toast(`📦 ${o.chain} ${o.city} — סופק ונארכב`);
   renderRole(role);
 }
-
 function cleanOldArchive(){
   // Remove archive entries older than 14 days
   const FOURTEEN_DAYS = 14*86400000;

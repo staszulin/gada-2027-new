@@ -945,7 +945,6 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
 // ===== Cloud sync (Firebase Realtime Database, REST) =====
 const FB_URL = 'https://gada-2027-default-rtdb.europe-west1.firebasedatabase.app/gadaRoute';
 const SYNC_CODE_KEY = 'gada_sync_code_v1';
-const FB_BACKUP_URL = 'https://gada-2027-default-rtdb.europe-west1.firebasedatabase.app/gadaRouteBackup';
 const SYNC_BASE_KEY = 'gada_sync_base_v1';
 const BACKUP_KEEP = 14;
 const FULL_ORDERS_EVERY_MS = 60_000;
@@ -1123,7 +1122,8 @@ function MainApp() {
   //   the office made to the same order.
   // - the last synced copy of the orders is kept on the phone, so work done with no signal (even if the
   //   app was closed) is merged back when the connection returns instead of being lost.
-  // - once a day a full copy goes to gadaRouteBackup/<code>/<date>; the last 14 are kept.
+  // - once a day a full copy goes to gadaRoute/<code>__backups/<date> (beside the code, so the normal
+  //   sync never downloads it); the last 14 are kept.
   const [syncCode, setSyncCode] = useState<string>(() => {
     try {
       return localStorage.getItem(SYNC_CODE_KEY) || '';
@@ -1511,7 +1511,7 @@ function MainApp() {
   async function writeCloudBackup(code: string, key: string) {
     const { branches: bs, weeklyOrders: os } = stateRef.current;
     if (bs.length === 0) return;
-    const res = await fetch(`${FB_BACKUP_URL}/${code}/${key}.json`, {
+    const res = await fetch(`${FB_URL}/${code}__backups/${key}.json`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ at: new Date().toISOString(), branches: bs, weeklyOrders: os }),
@@ -1520,7 +1520,7 @@ function MainApp() {
   }
 
   async function listCloudBackups(code: string): Promise<string[]> {
-    const res = await fetch(`${FB_BACKUP_URL}/${code}.json?shallow=true`);
+    const res = await fetch(`${FB_URL}/${code}__backups.json?shallow=true`);
     if (!res.ok) throw new Error('read ' + res.status);
     const data = await res.json();
     return Object.keys(data && typeof data === 'object' ? data : {}).sort();
@@ -1532,7 +1532,7 @@ function MainApp() {
     if (old.length === 0) return;
     const patch: Record<string, null> = {};
     old.forEach((k) => (patch[k] = null));
-    await fetch(`${FB_BACKUP_URL}/${code}.json`, {
+    await fetch(`${FB_URL}/${code}__backups.json`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(patch),
@@ -1555,7 +1555,7 @@ function MainApp() {
     if (!syncCode) return;
     setCloudBackupMsg('טוען את הגיבוי…');
     try {
-      const res = await fetch(`${FB_BACKUP_URL}/${syncCode}/${key}.json`);
+      const res = await fetch(`${FB_URL}/${syncCode}__backups/${key}.json`);
       if (!res.ok) throw new Error('read ' + res.status);
       const data = await res.json();
       const rawBranches = data && data.branches ? Object.values(data.branches) : [];

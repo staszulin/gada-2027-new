@@ -355,6 +355,21 @@ function orderDayFor(b: { city: string; zone?: ZoneId; day: DayCode }): DayCode 
   return next || CENTER_DAYS[0];
 }
 
+// A delivery day holds 10 stops, 11 only under pressure.
+const DAY_STOP_LIMIT = 10;
+const DAY_STOP_MAX = 11;
+
+// No south run on Thursday, ever (near south and far south).
+function isSouthZone(z: ZoneId): boolean {
+  return z === 'south' || z === 'far';
+}
+function dayBlockedFor(b: Pick<Branch, 'city' | 'zone'> | undefined | null, day: DayCode): boolean {
+  return day === 'ה' && !!b && isSouthZone(zoneOfBranch(b));
+}
+function safeDayFor(b: Pick<Branch, 'city' | 'zone'>, day: DayCode): DayCode {
+  return dayBlockedFor(b, day) ? planDayOfCity(b.city, zoneOfBranch(b)) : day;
+}
+
 function calcRoadKm(cityA: string, cityB: string): number {
   if (cityA === cityB) return 3;
   const [lat1, lon1] = getCoords(cityA);
@@ -1759,7 +1774,7 @@ function MainApp() {
         branchId: targetBranch.id,
         branchName: targetBranch.name,
         city: targetBranch.city,
-        day: item.day,
+        day: safeDayFor(targetBranch, item.day),
         pallets: item.pallets,
         hasReturns: item.hasReturns,
         returnsNote: item.returnsNote,
@@ -1807,6 +1822,31 @@ function MainApp() {
     return m;
   }, [weeklyOrders]);
 
+  const stopsByDay = useMemo(() => {
+    const m: Record<string, Set<string>> = {};
+    weeklyOrders.forEach((o) => {
+      if (o.delivered || o.status) return;
+      (m[o.day] = m[o.day] || new Set()).add(o.branchId);
+    });
+    const out = {} as Record<DayCode, number>;
+    DAYS_LIST.forEach((d) => {
+      out[d] = m[d] ? m[d].size : 0;
+    });
+    return out;
+  }, [weeklyOrders]);
+
+  // Region day first; a center order goes to the other center day when the first is full.
+  function slotDayFor(b: Pick<Branch, 'id' | 'city' | 'zone' | 'day'>): DayCode {
+    let day = safeDayFor(b, orderDayFor(b));
+    const isNewStop = (d: DayCode) => !weeklyOrders.some((o) => o.day === d && o.branchId === b.id && !o.delivered && !o.status);
+    const load = (d: DayCode) => stopsByDay[d] + (isNewStop(d) ? 1 : 0);
+    if (zoneOfBranch(b) === 'center' && load(day) > DAY_STOP_LIMIT) {
+      const other = CENTER_DAYS.find((d) => d !== day && load(d) <= DAY_STOP_LIMIT);
+      if (other) day = other;
+    }
+    return day;
+  }
+
   function addOrderFor(existing: Branch | null) {
     const rawChain = orderBranchInput.trim();
     const rawCity = (existing?.city || orderCityInput).trim();
@@ -1817,7 +1857,7 @@ function MainApp() {
 
     if (existing) {
       targetBranch = existing;
-      assignedDay = orderDayFor(existing);
+      assignedDay = slotDayFor(existing);
       setBranches((prev) =>
         prev.map((b) =>
           b.id === existing.id
@@ -1826,10 +1866,11 @@ function MainApp() {
         )
       );
     } else {
-      const homeDay = inferFixedDayByCity(rawCity, branches);
-      assignedDay = orderDayFor({ city: rawCity, day: homeDay });
+      const homeDay = safeDayFor({ city: rawCity }, inferFixedDayByCity(rawCity, branches));
+      const newId = `b-auto-${Date.now()}`;
+      assignedDay = slotDayFor({ id: newId, city: rawCity, day: homeDay });
       const newBranch: Branch = {
-        id: `b-auto-${Date.now()}`,
+        id: newId,
         chain: rawChain.split(' ')[0] || 'כללי',
         name: `${rawChain} ${rawCity}`,
         city: rawCity,
@@ -1877,8 +1918,18 @@ function MainApp() {
 
     setWeeklyOrders((prev) => [newOrder, ...prev]);
     setLastAdded({ orderId: newOrder.id, branchId: targetBranch.id });
+    const alreadyThere = weeklyOrders.some(
+      (o) => o.day === assignedDay && o.branchId === targetBranch.id && !o.delivered && !o.status
+    );
+    const stopsAfter = stopsByDay[assignedDay] + (alreadyThere ? 0 : 1);
+    const loadNote =
+      stopsAfter > DAY_STOP_MAX
+        ? ` ⚠️ יום ${DAY_SHORT_LABELS[assignedDay]} עם ${stopsAfter} עצירות, יותר מ־${DAY_STOP_MAX}. כדאי להעביר משהו ליום אחר`
+        : stopsAfter > DAY_STOP_LIMIT
+        ? ` ⚠️ יום ${DAY_SHORT_LABELS[assignedDay]} עם ${stopsAfter} עצירות`
+        : ` (${stopsAfter} עצירות ביום הזה)`;
     setLastAssignedMsg(
-      `✅ ${targetBranch.name} נכנס ליום ${DAY_SHORT_LABELS[assignedDay]} • ${orderPalletsInput} משטחים`
+      `✅ ${targetBranch.name} נכנס ליום ${DAY_SHORT_LABELS[assignedDay]} • ${orderPalletsInput} משטחים${loadNote}`
     );
     handleDayChange(assignedDay);
 
@@ -1945,6 +1996,13 @@ function MainApp() {
   }
 
   function changeOrderDay(orderId: string, day: DayCode) {
+    const ord = weeklyOrders.find((o) => o.id === orderId);
+    const b = ord ? branches.find((x) => x.id === ord.branchId) || { city: ord.city, zone: undefined } : null;
+    if (dayBlockedFor(b, day)) {
+      setLastAssignedMsg('ביום חמישי לא יוצאים לדרום. ההזמנה נשארה ביום שלה');
+      setLastAdded(null);
+      return;
+    }
     setWeeklyOrders((prev) =>
       prev.map((o) => (o.id === orderId ? { ...o, day, dueDate: undefined } : o))
     );
@@ -1968,6 +2026,12 @@ function MainApp() {
       return;
     }
     const map: Record<number, DayCode> = { 0: 'א', 1: 'ב', 2: 'ג', 3: 'ד', 4: 'ה' };
+    const pOrd = weeklyOrders.find((o) => o.id === orderId);
+    const pBranch = pOrd ? branches.find((x) => x.id === pOrd.branchId) || { city: pOrd.city, zone: undefined } : null;
+    if (dayBlockedFor(pBranch, map[dow])) {
+      setPostponeErr('ביום חמישי לא יוצאים לדרום, בחר יום אחר');
+      return;
+    }
     setWeeklyOrders((prev) =>
       prev.map((o) => (o.id === orderId ? { ...o, day: map[dow], dueDate: postponeDate } : o))
     );
@@ -2797,7 +2861,7 @@ function MainApp() {
                 <input
                   value={orderBranchInput}
                   onChange={(e) => setOrderBranchInput(e.target.value)}
-                  placeholder="רשת"
+                  placeholder="רשת או סניף"
                   autoComplete="off"
                   enterKeyHint="next"
                 />
@@ -2837,7 +2901,7 @@ function MainApp() {
                         {b.address ? ` • ${b.address}` : ''}
                         {openOrderDayByBranch[b.id] ? ` • כבר בלוח ביום ${DAY_SHORT_LABELS[openOrderDayByBranch[b.id]]}` : ''}
                       </span>
-                      <em>{DAY_SHORT_LABELS[orderDayFor(b)]}</em>
+                      <em>{DAY_SHORT_LABELS[slotDayFor(b)]}</em>
                     </button>
                   ))}
                   {orderResults.length > 60 && <div className="qa-count">מוצגים 60. כתוב עיר כדי לצמצם</div>}
@@ -2902,12 +2966,17 @@ function MainApp() {
                 </div>
               ))}
               <div className="zm-row zm-total">
-                <span className="zm-zone">סה״כ משטחים</span>
+                <span className="zm-zone">עצירות (עד {DAY_STOP_LIMIT})</span>
                 {DAYS_LIST.map((d) => {
+                  const st = stopsByDay[d];
                   const pl = weeklyOrders.filter((o) => o.day === d).reduce((sum, o) => sum + o.pallets, 0);
                   return (
-                    <span key={d} className={`zm-cell ${pl > 10 ? 'over' : ''}`}>
-                      <b>{pl || ''}</b>
+                    <span
+                      key={d}
+                      className={`zm-cell ${st > DAY_STOP_MAX ? 'over' : st > DAY_STOP_LIMIT ? 'warn' : ''}`}
+                    >
+                      <b>{st ? `${st}/${DAY_STOP_LIMIT}` : ''}</b>
+                      {pl > 0 && <small>{pl} מש׳</small>}
                     </span>
                   );
                 })}
@@ -3019,8 +3088,13 @@ function MainApp() {
                                         onChange={(e) => changeOrderDay(ord.id, e.target.value as DayCode)}
                                       >
                                         {DAYS_LIST.map((dd) => (
-                                          <option key={dd} value={dd}>
+                                          <option
+                                            key={dd}
+                                            value={dd}
+                                            disabled={dayBlockedFor(branchInfo || { city: ord.city, zone: undefined }, dd)}
+                                          >
                                             יום {DAY_SHORT_LABELS[dd]}
+                                            {dayBlockedFor(branchInfo || { city: ord.city, zone: undefined }, dd) ? ' (לא לדרום)' : ''}
                                           </option>
                                         ))}
                                       </select>

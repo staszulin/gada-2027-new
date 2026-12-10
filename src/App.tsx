@@ -29,11 +29,14 @@ export type Branch = {
   activeToday: boolean;
   delivered: boolean;
   addressSource?: string;
+  zone?: ZoneId;
   stopType?: 'delivery' | 'pickup';
   stopPosition?: 'first' | 'auto' | 'last';
   stopMinutes?: number;
   arriveFrom?: string;
 };
+
+export type ZoneId = 'north' | 'sharon' | 'center' | 'jer' | 'south' | 'far';
 
 export type WeeklyOrder = {
   id: string;
@@ -74,11 +77,11 @@ const DAY_SHORT_LABELS: Record<DayCode, string> = {
   'ה': 'חמישי',
 };
 const DAY_NAMES: Record<DayCode, string> = {
-  'א': 'ראשון - צפון',
-  'ב': 'שני - מרכז',
-  'ג': 'שלישי - דרום עד דימונה/ערד',
-  'ד': 'רביעי - מרכז עמוק',
-  'ה': 'חמישי - צפון + שרון (חזרה לקצרין)',
+  'א': 'ראשון - צפון (חיפה, קריות, עכו, נהריה, כרמיאל)',
+  'ב': 'שני - גוש דן + שרון',
+  'ג': 'שלישי - דרום רחוק (באר שבע עד ערד)',
+  'ד': 'רביעי - דרום קרוב (אשדוד, אשקלון, קרית גת, שדרות)',
+  'ה': 'חמישי - שפלה + ירושלים והסביבה',
 };
 
 const CITY_COORDS: Record<string, [number, number]> = {
@@ -201,6 +204,7 @@ function normalizeBranch(raw: Record<string, unknown>, idx: number): Branch {
     activeToday: Boolean(raw.activeToday),
     delivered: Boolean(raw.delivered),
     addressSource: String(raw.addressSource || ''),
+    zone: ['north', 'sharon', 'center', 'jer', 'south', 'far'].includes(String(raw.zone)) ? (raw.zone as ZoneId) : undefined,
     stopType: raw.stopType === 'pickup' ? 'pickup' : 'delivery',
     stopPosition: raw.stopPosition === 'first' || raw.stopPosition === 'last' ? raw.stopPosition : 'auto',
     stopMinutes: Number(raw.stopMinutes) > 0 ? Number(raw.stopMinutes) : 15,
@@ -280,6 +284,51 @@ function getCoords(city: string): [number, number] {
   COORDS_CACHE[city] = res;
   return res;
 }
+
+const ZONES: { id: ZoneId; label: string }[] = [
+  { id: 'north', label: 'צפון' },
+  { id: 'sharon', label: 'שרון' },
+  { id: 'center', label: 'מרכז' },
+  { id: 'jer', label: 'ירושלים והסביבה' },
+  { id: 'south', label: 'דרום' },
+  { id: 'far', label: 'דרום רחוק (עד ערד)' },
+];
+
+const JER_WORDS = ['ירושלים', 'מעלה אדומים', 'מישור אדומים', 'מבשרת', 'גבעת זאב', 'אבו גוש', 'הר אדר', 'בית שמש', 'קריית יערים', 'קרית יערים', 'גבעון', 'שער בנימין', 'בית אל'];
+const SHARON_WORDS = ['אריאל', 'אלקנה', 'קרני שומרון', 'אורנית'];
+const FAR_WORDS = ['באר שבע', 'דימונה', 'ערד', 'ירוחם', 'להבים', 'מיתר', 'עומר', 'רהט', 'לקיה', 'חורה', 'שגב שלום', 'ערערה', 'מצפה רמון', 'אילת'];
+
+function zoneOfCity(city: string): ZoneId {
+  const c = (city || '').trim();
+  if (JER_WORDS.some((w) => c.includes(w))) return 'jer';
+  if (SHARON_WORDS.some((w) => c.includes(w))) return 'sharon';
+  if (FAR_WORDS.some((w) => c.includes(w))) return 'far';
+  const [lat, lon] = getCoords(c);
+  if (lat >= 32.62) return 'north';
+  if (lat >= 32.45 && lon >= 35.12) return 'north';
+  if (lat >= 32.12 && lat < 32.62 && lon < 35.2) return 'sharon';
+  if (lat >= 31.86) return 'center';
+  if (lat < 31.4) return 'far';
+  return 'south';
+}
+
+function zoneOfBranch(b: Pick<Branch, 'city' | 'zone'> | undefined | null): ZoneId {
+  if (!b) return 'center';
+  return b.zone || zoneOfCity(b.city);
+}
+
+function planDayOfCity(city: string, zone?: ZoneId): DayCode {
+  const z = zone || zoneOfCity(city);
+  if (z === 'north') return 'א';
+  if (z === 'sharon') return 'ב';
+  if (z === 'far') return 'ג';
+  if (z === 'south') return 'ד';
+  if (z === 'jer') return 'ה';
+  // center: Gush Dan on Monday, Shfela (Rishon, Rehovot, Ramla, Lod, Modiin) on Thursday
+  return getCoords(city)[0] >= 32.0 ? 'ב' : 'ה';
+}
+
+const PLAN_FLAG_KEY = 'gada_plan_v1_applied';
 
 function calcRoadKm(cityA: string, cityB: string): number {
   if (cityA === cityB) return 3;
@@ -1414,6 +1463,32 @@ function MainApp() {
     setOrderNoteInput('');
   }
 
+  function applyZonePlan() {
+    const dayById: Record<string, DayCode> = {};
+    const nextBranches = branches.map((b) => {
+      const d = planDayOfCity(b.city, b.zone);
+      dayById[b.id] = d;
+      return { ...b, day: d, dayLabel: DAY_SHORT_LABELS[d] };
+    });
+    setBranches(nextBranches);
+    setWeeklyOrders((prev) =>
+      prev.map((o) => (!o.dueDate && dayById[o.branchId] ? { ...o, day: dayById[o.branchId] } : o))
+    );
+    setLastAssignedMsg('✅ כל הסניפים שובצו לימים לפי תוכנית האזורים.');
+  }
+
+  // one-time migration: put every branch on the zone-based weekly plan
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(PLAN_FLAG_KEY)) return;
+      localStorage.setItem(PLAN_FLAG_KEY, '1');
+    } catch {
+      return;
+    }
+    applyZonePlan();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   function removeWeeklyOrder(orderId: string, branchId: string) {
     const otherOrders = weeklyOrders.filter((o) => o.id !== orderId && o.branchId === branchId);
     setWeeklyOrders((prev) => prev.filter((o) => o.id !== orderId));
@@ -2064,12 +2139,20 @@ function MainApp() {
 
               <div className="grid-2">
                 <label>
-                  אזור
-                  <input
-                    value={editingBranch.region}
-                    onChange={(e) => setEditingBranch({ ...editingBranch, region: e.target.value })}
-                    placeholder="צפון / מרכז / דרום"
-                  />
+                  אזור חלוקה
+                  <select
+                    value={editingBranch.zone || ''}
+                    onChange={(e) =>
+                      setEditingBranch({ ...editingBranch, zone: (e.target.value || undefined) as ZoneId | undefined })
+                    }
+                  >
+                    <option value="">אוטומטי ({ZONES.find((z) => z.id === zoneOfCity(editingBranch.city))?.label})</option>
+                    {ZONES.map((z) => (
+                      <option key={z.id} value={z.id}>
+                        {z.label}
+                      </option>
+                    ))}
+                  </select>
                 </label>
                 <label>
                   סדר עדיפות בקו (0 = רגיל)
@@ -2134,47 +2217,142 @@ function MainApp() {
 
         {tab === 'weekly' && (
           <div>
-            <div className="card">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                <h2>טבלת קווי חלוקה שבועית (ראשון – חמישי)</h2>
-                {weeklyOrders.length > 0 && (
-                  <button type="button" className="btn btn-sm" onClick={clearWeeklyOrders}>
-                    נקה הזמנות שבוע
-                  </button>
-                )}
+            <form className="card quick-add" onSubmit={handleAddIncomingOrder}>
+              <div className="qa-row">
+                <input
+                  list="branch-names"
+                  value={orderBranchInput}
+                  onChange={(e) => setOrderBranchInput(e.target.value)}
+                  placeholder="שם סניף להזמנה…"
+                  autoComplete="off"
+                />
+                <div className="stepper">
+                  <button type="button" onClick={() => setOrderPalletsInput(Math.max(1, orderPalletsInput - 1))}>−</button>
+                  <b>{orderPalletsInput}</b>
+                  <button type="button" onClick={() => setOrderPalletsInput(orderPalletsInput + 1)}>+</button>
+                </div>
+                <button type="submit" className="btn btn-gold">הוסף</button>
               </div>
+              <datalist id="branch-names">
+                {branches.map((b) => (
+                  <option key={b.id} value={b.name}>
+                    {b.city}
+                  </option>
+                ))}
+              </datalist>
+              {matchedOrderBranch ? (
+                <div className="qa-hint">
+                  ישובץ ליום <b>{DAY_SHORT_LABELS[matchedOrderBranch.day]}</b> • {ZONES.find((z) => z.id === zoneOfBranch(matchedOrderBranch))?.label}
+                </div>
+              ) : (
+                orderBranchInput.trim().length > 1 && (
+                  <div className="qa-hint">
+                    סניף חדש: כתוב גם עיר ואשבץ ליום לפי האזור
+                    <input
+                      value={orderCityInput}
+                      onChange={(e) => setOrderCityInput(e.target.value)}
+                      placeholder="עיר"
+                    />
+                  </div>
+                )
+              )}
+              {lastAssignedMsg && <div className="assigned-toast">{lastAssignedMsg}</div>}
+            </form>
 
-              <div className="week-table-wrap">
-                <div className="week-days">
+            <div className="card zone-matrix">
+              <div className="zm-row zm-head">
+                <span className="zm-zone">אזור</span>
+                {DAYS_LIST.map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    className={`zm-day ${selectedDay === d ? 'on' : ''}`}
+                    onClick={() => handleDayChange(d)}
+                  >
+                    {DAY_SHORT_LABELS[d]}
+                  </button>
+                ))}
+              </div>
+              {ZONES.map((z) => (
+                <div key={z.id} className="zm-row">
+                  <span className="zm-zone">{z.label}</span>
                   {DAYS_LIST.map((d) => {
-                    const dayOrders = weeklyOrders.filter((o) => o.day === d);
-                    const dayPallets = dayOrders.reduce((s, o) => s + o.pallets, 0);
-                    return (
-                      <section key={d} className="day-block">
-                        <div className="day-head">
-                            <div>יום {DAY_SHORT_LABELS[d]} ({d}׳)</div>
-                            <small style={{ color: '#e2e8f0', fontWeight: 600 }}>
-                              {dayOrders.length} הזמנות • {dayPallets} משטחים
-                            </small>
-                            <div style={{ marginTop: 4 }}>
-                              <button
-                                type="button"
-                                className="btn btn-gold btn-xs"
-                                onClick={() => {
-                                  handleDayChange(d);
-                                  setOnlyActiveToday(dayOrders.length > 0);
-                                  setTab('route');
-                                }}
-                              >
-                                סדר מסלול ➔
-                              </button>
-                            </div>
-                          </div>
-                        <div className="day-body">
-                            {dayOrders.length === 0 ? (
-                              <div className="empty-day-cell">אין הזמנות משובצות</div>
-                            ) : (
-                              dayOrders.map((ord) => {
+                    const os = weeklyOrders.filter(
+                      (o) => o.day === d && zoneOfBranch(branches.find((b) => b.id === o.branchId) || { city: o.city, zone: undefined }) === z.id
+                    );
+                    const pl = os.reduce((sum, o) => sum + o.pallets, 0);
+                    return os.length > 0 ? (
+                      <button
+                        key={d}
+                        type="button"
+                        className={`zm-cell has ${selectedDay === d ? 'on' : ''}`}
+                        onClick={() => handleDayChange(d)}
+                      >
+                        <b>{os.length}</b>
+                        <small>{pl} מש׳</small>
+                      </button>
+                    ) : (
+                      <span key={d} className="zm-cell" />
+                    );
+                  })}
+                </div>
+              ))}
+              <div className="zm-row zm-total">
+                <span className="zm-zone">סה״כ משטחים</span>
+                {DAYS_LIST.map((d) => {
+                  const pl = weeklyOrders.filter((o) => o.day === d).reduce((sum, o) => sum + o.pallets, 0);
+                  return (
+                    <span key={d} className={`zm-cell ${pl > 10 ? 'over' : ''}`}>
+                      <b>{pl || ''}</b>
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="plan-note">
+              <span>א צפון • ב גוש דן + שרון • ג דרום רחוק • ד דרום קרוב • ה שפלה + ירושלים</span>
+              <button type="button" className="btn btn-xs" onClick={applyZonePlan}>שבץ מחדש לפי התוכנית</button>
+            </div>
+
+            <div className="day-detail">
+              <div className="dd-head">
+                <h2>
+                  יום {DAY_SHORT_LABELS[selectedDay]} • {weeklyOrders.filter((o) => o.day === selectedDay).length} הזמנות •{' '}
+                  {weeklyOrders.filter((o) => o.day === selectedDay).reduce((sum, o) => sum + o.pallets, 0)} משטחים
+                </h2>
+                <button
+                  type="button"
+                  className="btn btn-gold btn-sm"
+                  onClick={() => {
+                    setOnlyActiveToday(true);
+                    setTab('route');
+                  }}
+                >
+                  סדר מסלול ➔
+                </button>
+              </div>
+              {weeklyOrders.filter((o) => o.day === selectedDay).length === 0 && (
+                <div className="live-match-box">אין הזמנות ליום הזה. הוסף הזמנה למעלה, והיא תשובץ ליום הקבוע של הסניף.</div>
+              )}
+              {ZONES.map((z) => {
+                const zoneOrders = weeklyOrders.filter(
+                  (o) =>
+                    o.day === selectedDay &&
+                    zoneOfBranch(branches.find((b) => b.id === o.branchId) || { city: o.city, zone: undefined }) === z.id
+                );
+                if (zoneOrders.length === 0) return null;
+                const zp = zoneOrders.reduce((sum, o) => sum + o.pallets, 0);
+                return (
+                  <section key={z.id} className="zone-block">
+                    <div className="zone-head">
+                      <b>{z.label}</b>
+                      <small>
+                        {zoneOrders.length} הזמנות • {zp} משטחים
+                      </small>
+                    </div>
+                    <div className="day-body">
+                      {zoneOrders.map((ord) => {
                                 const branchInfo = branches.find((b) => b.id === ord.branchId);
                                 const isEuro = Boolean(branchInfo?.requiresEuroPallet);
                                 const isMerch = Boolean(branchInfo?.needsMerchandiser);
@@ -2310,19 +2488,16 @@ function MainApp() {
                                     </div>
                                   </div>
                                 );
-                              })
-                            )}
-                          </div>
-                      </section>
-                    );
-                  })}
-                </div>
-              </div>
+                              })}
+                    </div>
+                  </section>
+                );
+              })}
             </div>
 
             <details className="add-orders" open={weeklyOrders.length === 0}>
-              <summary>➕ הוספת הזמנות</summary>
-            <div className="card wa-box">
+              <summary>📲 הדבקה מוואטסאפ (כמה הזמנות ביחד)</summary>
+              <div className="card wa-box">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <h2>📲 הדבקה מהירה מהוואטסאפ</h2>
                 {waRawText && (
@@ -2395,117 +2570,13 @@ function MainApp() {
 
               {lastAssignedMsg && <div className="assigned-toast">{lastAssignedMsg}</div>}
             </div>
-
-            <div className="card">
-              <h2>הוספת הזמנה בודדת</h2>
-              <form onSubmit={handleAddIncomingOrder}>
-                <div className="grid-2">
-                  <label>
-                    שם סניף
-                    <input
-                      required
-                      list="gada-branches-datalist"
-                      value={orderBranchInput}
-                      onChange={(e) => handleOrderBranchChange(e.target.value)}
-                      placeholder="הקלד או בחר סניף..."
-                    />
-                    <datalist id="gada-branches-datalist">
-                      {branches.map((b) => (
-                        <option key={b.id} value={b.name}>
-                          {b.city} • יום {b.dayLabel}
-                        </option>
-                      ))}
-                    </datalist>
-                  </label>
-                  <label>
-                    עיר
-                    <input
-                      required
-                      value={orderCityInput}
-                      onChange={(e) => setOrderCityInput(e.target.value)}
-                      placeholder="עיר (מתמלא אוטומטית)"
-                    />
-                  </label>
-                </div>
-
-                {matchedOrderBranch && (
-                  <div className="live-match-box">
-                    <div>
-                      📌 זוהה במאגר: <b>{matchedOrderBranch.name}</b> — ישובץ קבוע ליום{' '}
-                      <b>{matchedOrderBranch.dayLabel} ({matchedOrderBranch.day}׳)</b>
-                    </div>
-                    <div className="tag-row">
-                      {matchedOrderBranch.requiresEuroPallet && (
-                        <span className="euro-critical-banner">
-                          🚨 חובה משטח יורו בלבד (80×120) — לא נכנס בדלת/מעלית אחרת!
-                        </span>
-                      )}
-                      {matchedOrderBranch.needsMerchandiser ? (
-                        <span className="tag tag-merch">👷 צריך סדרן</span>
-                      ) : (
-                        <span className="tag tag-neutral">ללא סדרן</span>
-                      )}
-                      {matchedOrderBranch.earlyDropoff && (
-                        <span className="tag tag-early">🟢 השארה בלי חתימה</span>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {!matchedOrderBranch && orderCityInput.trim().length >= 2 && (
-                  <div className="live-match-box">
-                    🆕 סניף חדש — ישובץ אוטומטית ליום{' '}
-                    <b>{DAY_SHORT_LABELS[inferFixedDayByCity(orderCityInput, branches)]}</b> ויישמר
-                    בזיכרון
-                  </div>
-                )}
-
-                <div className="grid-2">
-                  <label>
-                    כמות משטחים
-                    <input
-                      type="number"
-                      min={1}
-                      max={20}
-                      value={orderPalletsInput}
-                      onChange={(e) => setOrderPalletsInput(Number(e.target.value))}
-                    />
-                  </label>
-                  <label>
-                    הערה להזמנה (אופציונלי)
-                    <input
-                      value={orderNoteInput}
-                      onChange={(e) => setOrderNoteInput(e.target.value)}
-                      placeholder="לדוגמה: 2 משטחי מבצע"
-                    />
-                  </label>
-                </div>
-
-                <label className="checkbox-row returns-highlight">
-                  <input
-                    type="checkbox"
-                    checked={orderHasReturns}
-                    onChange={(e) => setOrderHasReturns(e.target.checked)}
-                  />
-                  <span>
-                    <b>🔄 יש החזרות לקחת מסניף זה</b>
-                  </span>
-                </label>
-
-                {orderHasReturns && (
-                  <input
-                    value={orderReturnsNote}
-                    onChange={(e) => setOrderReturnsNote(e.target.value)}
-                    placeholder="מה צריך לאסוף בהחזרה? (כמות קרטונים / תעודת החזרה)"
-                  />
-                )}
-
-                <button type="submit" className="btn btn-gold" style={{ width: '100%', marginTop: 8 }}>
-                  + שבץ הזמנה ליום הקבוע
-                </button>
-              </form>
-            </div>
             </details>
+
+            {weeklyOrders.length > 0 && (
+              <button type="button" className="btn btn-sm btn-del" style={{ marginTop: 12 }} onClick={clearWeeklyOrders}>
+                נקה את כל הזמנות השבוע
+              </button>
+            )}
           </div>
         )}
 
@@ -2677,10 +2748,10 @@ function MainApp() {
                     onChange={(e) => handleDayChange(e.target.value as DayCode)}
                   >
                     <option value="א">ראשון - צפון</option>
-                    <option value="ב">שני - מרכז</option>
-                    <option value="ג">שלישי - דרום</option>
-                    <option value="ד">רביעי - מרכז עמוק</option>
-                    <option value="ה">חמישי - צפון + שרון</option>
+                    <option value="ב">שני - גוש דן + שרון</option>
+                    <option value="ג">שלישי - דרום רחוק</option>
+                    <option value="ד">רביעי - דרום קרוב</option>
+                    <option value="ה">חמישי - שפלה + ירושלים</option>
                   </select>
                 </label>
                 <label>
@@ -2812,10 +2883,10 @@ function MainApp() {
               <select value={dayFilter} onChange={(e) => setDayFilter(e.target.value)}>
                 <option value="all">כל הימים</option>
                 <option value="א">ראשון - צפון</option>
-                <option value="ב">שני - מרכז</option>
-                <option value="ג">שלישי - דרום</option>
-                <option value="ד">רביעי - מרכז עמוק</option>
-                <option value="ה">חמישי - צפון + שרון</option>
+                <option value="ב">שני - גוש דן + שרון</option>
+                <option value="ג">שלישי - דרום רחוק</option>
+                <option value="ד">רביעי - דרום קרוב</option>
+                <option value="ה">חמישי - שפלה + ירושלים</option>
               </select>
               <select value={chainFilter} onChange={(e) => setChainFilter(e.target.value)}>
                 <option value="all">כל הרשתות</option>

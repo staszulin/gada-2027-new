@@ -1144,3 +1144,204 @@ table {
 .se-inline button{background:transparent;border:1px solid #2b3a63;color:#8fb3ff;border-radius:8px;padding:6px 10px}
 .stop-edit input[type=time],.stop-edit select{background:#0b1020;color:#fff;border:1px solid #2b3a63;border-radius:8px;padding:6px 8px;width:auto;margin:0}
 .se-note{width:100%;min-height:56px;background:#0b1020;color:#fff;border:1px solid #2b3a63;border-radius:10px;padding:8px;margin-top:6px;box-sizing:border-box}
+.sync-pill{border:1px solid #2b3a63;background:#16224a;color:#cbd5e1;border-radius:999px;padding:4px 10px;font-size:12px;cursor:pointer}
+.sync-ok{color:#4ade80;border-color:#166534}
+.sync-error{color:#fca5a5;border-color:#7f1d1d}
+.sync-connecting{color:#fde68a}
+.sync-card input{margin:8px 0}
+.sync-code{margin:8px 0;word-break:break-all}
+.sync-state{margin-bottom:8px}
+
+/* =====================================================================
+   DESIGN v7 — "שילוט כבישים"
+   Asphalt surfaces, lane-marking yellow, highway-sign green.
+   ===================================================================== */
+:root{
+  --asphalt-0:#0d1015; --asphalt-1:#151a21; --asphalt-2:#1d242d; --asphalt-3:#27303b;
+  --line:#2b3542; --text:#eef1f5; --muted:#99a5b5;
+  --lane:#ffc61a; --lane-ink:#17130a;
+  --sign:#0e6a49; --sign-hi:#16875d; --sign-ink:#f4fff9;
+  --blue:#3b82f6; --red:#ff6159; --green:#3ddc84;
+  --r-card:18px; --r-ctl:12px;
+}
+html{color-scheme:dark}
+body,button,input,select,textarea{font-family:'Heebo','Assistant','Rubik',system-ui,-apple-system,'Segoe UI',sans-serif}
+body{background:var(--asphalt-0);color:var(--text);font-size:16px;line-height:1.45;-webkit-font-smoothing:antialiased}
+body::before{display:none}
+main{padding:14px 14px calc(96px + env(safe-area-inset-bottom));max-width:760px;margin-inline:auto}
+h2{color:var(--text);font-size:19px;font-weight:800;letter-spacing:-.01em;margin:0 0 10px}
+h3{color:var(--text)}
+p,li,small{color:var(--muted)}
+b,strong{color:var(--text)}
+
+/* --- header: a highway sign board --- */
+header{background:var(--sign);color:var(--sign-ink);border:0;box-shadow:none;margin:10px 14px 0;border-radius:16px;padding:14px 16px;position:relative;display:flex;align-items:center;gap:12px;
+  outline:2px solid rgba(255,255,255,.9);outline-offset:-6px}
+header img{height:38px;border-radius:8px}
+header h1{color:#fff;font-size:21px;font-weight:900;letter-spacing:-.01em;margin:0}
+header p{color:rgba(244,255,249,.78);font-size:13px;margin:2px 0 0}
+header .badge-danger{background:var(--lane);color:var(--lane-ink);border:0;font-weight:800}
+.sync-pill{background:rgba(0,0,0,.28);border:1px solid rgba(255,255,255,.35);color:#fff;font-weight:600}
+.sync-ok{color:#b7ffd6;border-color:rgba(183,255,214,.6)}
+.sync-error{color:#ffd0cc;border-color:rgba(255,208,204,.7)}
+
+/* --- bottom navigation with a lane-marking edge --- */
+nav{position:fixed;inset:auto 0 0 0;z-index:60;display:grid;grid-template-columns:repeat(4,1fr);gap:0;background:var(--asphalt-1);
+  padding:0 6px calc(6px + env(safe-area-inset-bottom));overflow:visible;border:0;box-shadow:none}
+nav::before{content:'';position:absolute;top:0;left:0;right:0;height:3px;
+  background:repeating-linear-gradient(to left,var(--lane) 0 18px,transparent 18px 32px)}
+nav button{background:transparent;border:0;border-radius:0;color:var(--muted);font-size:15px;font-weight:700;padding:15px 4px 12px;position:relative;box-shadow:none;min-height:56px}
+nav button.active{background:transparent;color:var(--lane)}
+nav button.active::after{content:'';position:absolute;top:0;left:22%;right:22%;height:3px;background:var(--lane);border-radius:0 0 3px 3px}
+nav button:not(.active):active{background:var(--asphalt-2)}
+
+/* --- surfaces --- */
+.card{background:var(--asphalt-1);border:1px solid var(--line);border-radius:var(--r-card);box-shadow:none;color:var(--text);padding:16px}
+.card-euro-border{border-color:var(--red)}
+.wa-box{background:var(--asphalt-1);border:1px solid var(--sign-hi)}
+.live-match-box{background:var(--asphalt-2);border:0;border-inline-start:4px solid var(--lane);color:var(--text);border-radius:var(--r-ctl)}
+.assigned-toast{background:rgba(61,220,132,.12);border:1px solid rgba(61,220,132,.45);color:#c8f7dc;border-radius:var(--r-ctl)}
+.mini-note,.checkbox-row small{color:var(--muted)}
+
+/* --- form controls --- */
+label{color:var(--text);font-weight:700;font-size:14px}
+input,select,textarea{background:var(--asphalt-0);color:var(--text);border:1.5px solid var(--line);border-radius:var(--r-ctl);font-size:16px;min-height:48px}
+input::placeholder,textarea::placeholder{color:#6d7a8b}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--lane);box-shadow:0 0 0 3px rgba(255,198,26,.22)}
+select option{background:var(--asphalt-1);color:var(--text)}
+input[type='checkbox']{accent-color:var(--lane);width:22px;height:22px;min-height:0}
+.checkbox-row{background:var(--asphalt-2);border:1px solid var(--line);color:var(--text);border-radius:var(--r-ctl)}
+.euro-highlight{background:rgba(255,97,89,.1);border-color:rgba(255,97,89,.5)}
+.early-highlight{background:rgba(61,220,132,.1);border-color:rgba(61,220,132,.45)}
+.returns-highlight{background:rgba(167,139,250,.12);border-color:rgba(167,139,250,.5)}
+.wa-textarea{background:var(--asphalt-0)}
+.wa-preview-row{background:var(--asphalt-2);border-color:var(--line);color:var(--text)}
+
+/* --- buttons --- */
+.btn{background:var(--asphalt-2);color:var(--text);border:1px solid var(--line);border-radius:var(--r-ctl);font-weight:700;min-height:46px;box-shadow:none}
+.btn:hover{background:var(--asphalt-3)}
+.btn:active{transform:translateY(1px);background:var(--asphalt-3)}
+.btn-gold{background:var(--lane);color:var(--lane-ink);border-color:var(--lane);font-weight:800}
+.btn-gold:hover{background:#ffd34d}
+.btn-done{background:var(--sign);color:#fff;border-color:var(--sign-hi)}
+.btn-danger,.btn-del{background:transparent;color:var(--red);border-color:rgba(255,97,89,.5)}
+.btn-merch{background:rgba(167,139,250,.14);color:#cdbbff;border-color:rgba(167,139,250,.5)}
+.btn-returns{background:rgba(167,139,250,.14);color:#cdbbff;border-color:rgba(167,139,250,.5)}
+.btn-sm{min-height:38px;font-size:14px}
+.btn-xs{min-height:32px;font-size:13px}
+.btn:focus-visible,nav button:focus-visible,.pill:focus-visible{outline:3px solid var(--lane);outline-offset:2px}
+
+/* --- chips --- */
+.pill{background:var(--asphalt-2);color:var(--muted);border:1px solid var(--line);border-radius:999px;font-weight:700}
+.pill.active{background:var(--lane);color:var(--lane-ink);border-color:var(--lane)}
+.tag{background:var(--asphalt-3);color:var(--text);border:0;border-radius:999px}
+.tag-start{background:rgba(61,220,132,.16);color:#9af0bf}
+.tag-end{background:rgba(59,130,246,.18);color:#a9c8ff}
+.tag-merch{background:rgba(167,139,250,.18);color:#cdbbff}
+.tag-early{background:rgba(61,220,132,.16);color:#9af0bf}
+.tag-returns{background:rgba(167,139,250,.18);color:#cdbbff}
+.tag-neutral{background:var(--asphalt-3);color:var(--muted)}
+.badge{background:var(--asphalt-3);color:var(--text)}
+.euro-critical-banner,.euro-critical-mini{background:rgba(255,97,89,.14);border:1px solid rgba(255,97,89,.55);color:#ffc9c5}
+.returns-box{background:rgba(167,139,250,.12);border:1px solid rgba(167,139,250,.4);color:#ddd2ff}
+.stop-note{color:var(--muted)}
+
+/* --- weekly board --- */
+.add-orders{margin-top:14px}
+.add-orders>summary{list-style:none;cursor:pointer;background:var(--lane);color:var(--lane-ink);font-weight:800;font-size:17px;text-align:center;padding:14px;border-radius:var(--r-ctl);margin-bottom:12px}
+.add-orders>summary::-webkit-details-marker{display:none}
+.add-orders[open]>summary{background:var(--asphalt-2);color:var(--text);border:1px solid var(--line)}
+.add-orders .card{margin-bottom:12px}
+.week-table-wrap{border:1px solid var(--line);border-radius:14px;background:var(--asphalt-0)}
+.week-table th{background:var(--sign);color:#fff;border-color:rgba(255,255,255,.18);font-weight:800}
+.week-table th small{color:rgba(255,255,255,.75)}
+.week-table td{background:var(--asphalt-0);border-color:var(--line)}
+.week-order-card{background:var(--asphalt-2);border:1px solid var(--line);border-radius:12px;color:var(--text)}
+.week-order-title{color:var(--text);font-weight:800}
+.week-order-city{color:var(--muted)}
+.pallet-pill{background:var(--lane);color:var(--lane-ink);font-weight:800;border-radius:999px}
+.empty-day-cell{color:#5d6a7b}
+.order-day-select,.postpone-box{background:var(--asphalt-0);border-color:var(--line)}
+.postpone-err{color:var(--red)}
+
+/* --- branch list --- */
+.branch-item{background:var(--asphalt-2);border:1px solid var(--line);border-radius:14px;color:var(--text)}
+.branch-active{border-color:var(--sign-hi);background:linear-gradient(0deg,rgba(14,106,73,.18),rgba(14,106,73,.18)),var(--asphalt-2)}
+.branch-euro-item{border-color:rgba(255,97,89,.6)}
+.pallet-control input{background:var(--asphalt-0)}
+.agent-box{background:var(--asphalt-2);border:1px solid var(--line);color:var(--text)}
+.agent-title{color:var(--text)}
+.modal-card{background:var(--asphalt-1);border:1px solid var(--line);color:var(--text)}
+footer{color:#5d6a7b}
+
+/* --- route: the road --- */
+.route-hero{background:var(--asphalt-1);border:1px solid var(--line);border-radius:var(--r-card);padding:16px 14px 6px}
+.rh-summary{color:var(--muted);font-size:14px;font-weight:600}
+.rh-title{font-size:30px;font-weight:900;letter-spacing:-.02em;color:#fff;margin:2px 0 12px}
+.route-hero .leaflet-host{border-radius:14px;height:280px}
+.tl{position:relative;padding-top:4px}
+.tl::before{content:'';position:absolute;top:34px;bottom:34px;right:26px;width:6px;transform:translateX(50%);border-radius:3px;z-index:0;
+  background:
+    repeating-linear-gradient(to bottom,var(--lane) 0 9px,transparent 9px 19px) center/2px 100% no-repeat,
+    var(--asphalt-3)}
+.tl-item{border-top:0;position:relative;z-index:1}
+.tl-row{padding:11px 4px}
+.tl-item.tl-open{background:var(--asphalt-2);border-radius:14px}
+.tl-badge{flex:0 0 44px;height:38px;border-radius:11px;background:var(--lane);color:var(--lane-ink);font-weight:900;font-size:16px;
+  box-shadow:0 0 0 3px var(--asphalt-1);letter-spacing:-.02em}
+.tl-badge.tl-home{background:var(--sign);color:#fff;font-size:18px}
+.tl-badge.tl-euro{background:var(--red);color:#2a0705}
+.tl-badge.tl-early{background:var(--green);color:#052a14}
+.tl-done .tl-badge{background:var(--sign-hi);color:#fff}
+.tl-open .tl-badge{box-shadow:0 0 0 3px var(--asphalt-2)}
+.tl-body b{font-size:17px;font-weight:800;color:#fff}
+.tl-body small{color:var(--muted)}
+.tl-tags span{background:var(--asphalt-3);color:#d4dbe5;border-radius:999px;padding:2px 9px}
+.tl-tags .tl-warn{background:rgba(255,198,26,.16);color:var(--lane)}
+.tl-time{font-variant-numeric:tabular-nums;font-size:18px;font-weight:800;color:#fff}
+.tl-time small{color:var(--muted);font-variant-numeric:normal}
+.tl-detail{color:#d4dbe5}
+.stop-edit{background:var(--asphalt-0);border:1px solid var(--line)}
+.se-row{border-color:var(--line)}
+.seg{border-color:var(--line)}
+.seg button.on{background:var(--lane);color:var(--lane-ink);font-weight:800}
+.stepper{border-color:var(--line)}
+.stepper button{color:var(--lane)}
+.stepper b{border-color:var(--line)}
+.route-bar{bottom:calc(66px + env(safe-area-inset-bottom));background:rgba(21,26,33,.94);border:1px solid var(--line);border-radius:16px}
+.rb-time b{color:var(--green);font-size:21px;font-weight:900}
+
+/* --- map pins in the same language --- */
+.lf-pin{background:var(--lane)!important;color:var(--lane-ink)!important}
+.sync-card{border-color:var(--sign-hi)}
+.sync-code b{color:var(--lane)}
+
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* --- day chips, stacked week, route settings --- */
+.day-chips{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:0 0 10px}
+.day-chip{background:var(--asphalt-1);border:1px solid var(--line);color:var(--muted);border-radius:12px;padding:9px 0 7px;font-weight:800;font-size:15px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:1px}
+.day-chip small{color:var(--muted);font-size:12px;font-weight:600}
+.day-chip.on{background:var(--lane);border-color:var(--lane);color:var(--lane-ink)}
+.day-chip.on small{color:rgba(23,19,10,.75)}
+.route-settings{margin-top:12px}
+.route-settings>summary{list-style:none;cursor:pointer;background:var(--asphalt-1);border:1px solid var(--line);border-radius:var(--r-ctl);padding:14px;font-weight:700;color:var(--text);text-align:center}
+.route-settings>summary::-webkit-details-marker{display:none}
+.route-settings[open]>summary{border-color:var(--lane);margin-bottom:10px}
+.week-days{display:flex;flex-direction:column;gap:12px}
+.day-block{border:1px solid var(--line);border-radius:16px;overflow:hidden;background:var(--asphalt-0)}
+.day-head{background:var(--sign);color:#fff;padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.day-head>div:first-child{font-weight:900;font-size:18px}
+.day-head small{color:rgba(255,255,255,.8)!important;font-weight:600}
+.day-body{padding:10px;display:flex;flex-direction:column;gap:8px}
+.rb-time b{white-space:nowrap;font-size:19px}
+.rb-time{min-width:0}
+.route-hero .route-map{background:transparent}
+.route-hero .route-map svg{background:#0b1220;border-radius:14px}
+.map-land{fill:#1a2430!important;stroke:#3a4a5e!important}
+.map-line{stroke:var(--lane)!important}
+.map-text{fill:#cdd6e2!important}
+.route-hero .map-caption{background:transparent;color:var(--muted)}
+.map-text{stroke:#0b1220!important}
+.map-caption{background:transparent!important}
+.week-table-wrap{border:0;background:transparent;overflow:visible}

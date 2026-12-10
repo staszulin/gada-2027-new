@@ -1,4 +1,4 @@
-import React, { Component, useEffect, useMemo, useState } from 'react';
+import React, { Component, useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import branchesData from './branches.json';
@@ -856,6 +856,44 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   }
 }
 
+
+// ===== Cloud sync (Firebase Realtime Database, REST) =====
+const FB_URL = 'https://gada-2027-default-rtdb.firebaseio.com';
+const SYNC_CODE_KEY = 'gada_sync_code_v1';
+type SyncStatus = 'off' | 'connecting' | 'ok' | 'error';
+
+function fbKey(id: string): string {
+  return String(id).replace(/[.#$\[\]/]/g, '_');
+}
+
+function normalizeOrderRemote(r: Record<string, unknown>, i: number): WeeklyOrder {
+  return {
+    id: String(r.id || `ord-sync-${i}`),
+    branchId: String(r.branchId || ''),
+    branchName: String(r.branchName || ''),
+    city: String(r.city || ''),
+    day: toValidDay(r.day),
+    pallets: Number(r.pallets) || 0,
+    hasReturns: Boolean(r.hasReturns),
+    returnsNote: String(r.returnsNote || ''),
+    orderNote: String(r.orderNote || ''),
+    delivered: Boolean(r.delivered),
+    dueDate: r.dueDate ? String(r.dueDate) : undefined,
+  } as WeeklyOrder;
+}
+
+function makeSyncCode(): string {
+  const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
+  let out = 'gada-';
+  const arr = new Uint32Array(10);
+  crypto.getRandomValues(arr);
+  arr.forEach((n) => {
+    out += chars[n % chars.length];
+  });
+  return out;
+}
+
+
 function MainApp() {
   const [branches, setBranches] = useState<Branch[]>(() => loadInitialBranches());
 
@@ -948,6 +986,221 @@ function MainApp() {
       // ignore
     }
   }, [weeklyOrders]);
+
+  // ---- cloud sync ----
+  const [syncCode, setSyncCode] = useState<string>(() => {
+    try {
+      return localStorage.getItem(SYNC_CODE_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+  const [syncInput, setSyncInput] = useState<string>('');
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('off');
+  const [syncMsg, setSyncMsg] = useState<string>('');
+  const remoteB = useRef<Record<string, string>>({});
+  const remoteO = useRef<Record<string, string>>({});
+  const syncReady = useRef<boolean>(false);
+  const stateRef = useRef({ branches, weeklyOrders });
+  stateRef.current = { branches, weeklyOrders };
+  const busy = useRef<boolean>(false);
+
+  function snapshotMaps(bs: Branch[], os: WeeklyOrder[]) {
+    const b: Record<string, string> = {};
+    const o: Record<string, string> = {};
+    bs.forEach((x) => (b[fbKey(x.id)] = JSON.stringify(x)));
+    os.forEach((x) => (o[fbKey(x.id)] = JSON.stringify(x)));
+    return { b, o };
+  }
+
+  function adoptRemote(data: { b?: Record<string, unknown>; o?: Record<string, unknown> }) {
+    const bs = Object.values(data.b || {})
+      .filter((x) => x && typeof x === 'object')
+      .map((x, i) => normalizeBranch(x as Record<string, unknown>, i));
+    const os = Object.values(data.o || {})
+      .filter((x) => x && typeof x === 'object')
+      .map((x, i) => normalizeOrderRemote(x as Record<string, unknown>, i));
+    const snap = snapshotMaps(bs, os);
+    remoteB.current = snap.b;
+    remoteO.current = snap.o;
+    if (bs.length > 0) setBranches(bs);
+    setWeeklyOrders(os);
+  }
+
+  function localDiff() {
+    const { b, o } = snapshotMaps(stateRef.current.branches, stateRef.current.weeklyOrders);
+    const patch: Record<string, unknown> = {};
+    const bUp: Record<string, string> = {};
+    const oUp: Record<string, string> = {};
+    Object.keys(b).forEach((k) => {
+      if (remoteB.current[k] !== b[k]) {
+        patch[`b/${k}`] = JSON.parse(b[k]);
+        bUp[k] = b[k];
+      }
+    });
+    Object.keys(remoteB.current).forEach((k) => {
+      if (!(k in b)) patch[`b/${k}`] = null;
+    });
+    Object.keys(o).forEach((k) => {
+      if (remoteO.current[k] !== o[k]) {
+        patch[`o/${k}`] = JSON.parse(o[k]);
+        oUp[k] = o[k];
+      }
+    });
+    Object.keys(remoteO.current).forEach((k) => {
+      if (!(k in o)) patch[`o/${k}`] = null;
+    });
+    return { patch, b, o };
+  }
+
+  async function pushIfNeeded(code: string) {
+    const { patch, b, o } = localDiff();
+    if (Object.keys(patch).length === 0) return;
+    const res = await fetch(`${FB_URL}/${code}.json`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+    if (!res.ok) throw new Error('write ' + res.status);
+    remoteB.current = b;
+    remoteO.current = o;
+  }
+
+  async function pullAndMerge(code: string) {
+    const res = await fetch(`${FB_URL}/${code}.json`);
+    if (!res.ok) throw new Error('read ' + res.status);
+    const data = await res.json();
+    if (!data) return false;
+    // do not overwrite local edits that are still waiting to be pushed
+    if (Object.keys(localDiff().patch).length > 0) return true;
+    const rb = Object.fromEntries(Object.entries(data.b || {}).map(([k, v]) => [k, JSON.stringify(v)]));
+    const ro = Object.fromEntries(Object.entries(data.o || {}).map(([k, v]) => [k, JSON.stringify(v)]));
+    const same =
+      Object.keys(rb).length === Object.keys(remoteB.current).length &&
+      Object.keys(ro).length === Object.keys(remoteO.current).length &&
+      Object.keys(rb).every((k) => remoteRawEq(remoteB.current[k], rb[k])) &&
+      Object.keys(ro).every((k) => remoteRawEq(remoteO.current[k], ro[k]));
+    if (!same) adoptRemote(data);
+    return true;
+  }
+
+  function remoteRawEq(a: string | undefined, b: string) {
+    if (a === undefined) return false;
+    try {
+      const x = JSON.parse(a);
+      const y = JSON.parse(b);
+      return Object.keys(y).every((k) => JSON.stringify(x[k]) === JSON.stringify(y[k]));
+    } catch {
+      return false;
+    }
+  }
+
+  useEffect(() => {
+    syncReady.current = false;
+    if (!syncCode) {
+      setSyncStatus('off');
+      return;
+    }
+    let cancelled = false;
+    setSyncStatus('connecting');
+    (async () => {
+      try {
+        const res = await fetch(`${FB_URL}/${syncCode}.json`);
+        if (!res.ok) throw new Error('read ' + res.status);
+        const data = await res.json();
+        if (cancelled) return;
+        if (!data) {
+          const snap = snapshotMaps(stateRef.current.branches, stateRef.current.weeklyOrders);
+          const put = await fetch(`${FB_URL}/${syncCode}.json`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              b: Object.fromEntries(Object.entries(snap.b).map(([k, v]) => [k, JSON.parse(v)])),
+              o: Object.fromEntries(Object.entries(snap.o).map(([k, v]) => [k, JSON.parse(v)])),
+            }),
+          });
+          if (!put.ok) throw new Error('write ' + put.status);
+          remoteB.current = snap.b;
+          remoteO.current = snap.o;
+          setSyncMsg('הקוד חדש: העליתי את הנתונים מהמכשיר הזה לענן.');
+        } else {
+          adoptRemote(data);
+          setSyncMsg('התחברתי: הנתונים מהענן נטענו למכשיר הזה.');
+        }
+        syncReady.current = true;
+        setSyncStatus('ok');
+      } catch (e) {
+        if (!cancelled) {
+          setSyncStatus('error');
+          setSyncMsg('אין חיבור לענן. בדוק ש-Rules ב-Firebase הוגדרו (ראה הוראות), ושיש אינטרנט.');
+        }
+      }
+    })();
+    const timer = window.setInterval(async () => {
+      if (!syncReady.current || busy.current) return;
+      busy.current = true;
+      try {
+        await pushIfNeeded(syncCode);
+        await pullAndMerge(syncCode);
+        setSyncStatus('ok');
+      } catch {
+        setSyncStatus('error');
+      } finally {
+        busy.current = false;
+      }
+    }, 5000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [syncCode]);
+
+  // push soon after a local change
+  useEffect(() => {
+    if (!syncCode || !syncReady.current) return;
+    const t = window.setTimeout(async () => {
+      if (busy.current) return;
+      busy.current = true;
+      try {
+        await pushIfNeeded(syncCode);
+        setSyncStatus('ok');
+      } catch {
+        setSyncStatus('error');
+      } finally {
+        busy.current = false;
+      }
+    }, 900);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [branches, weeklyOrders, syncCode]);
+
+  function connectSync(code: string) {
+    const c = code.trim().toLowerCase().replace(/[^a-z0-9\-]/g, '');
+    if (c.length < 8) {
+      setSyncMsg('הקוד קצר מדי. לפחות 8 תווים באנגלית או מספרים, או לחץ "צור קוד חדש".');
+      return;
+    }
+    try {
+      localStorage.setItem(SYNC_CODE_KEY, c);
+    } catch {
+      // ignore
+    }
+    setSyncMsg('');
+    setSyncCode(c);
+  }
+
+  function disconnectSync() {
+    try {
+      localStorage.removeItem(SYNC_CODE_KEY);
+    } catch {
+      // ignore
+    }
+    remoteB.current = {};
+    remoteO.current = {};
+    setSyncCode('');
+    setSyncMsg('נותק. הנתונים נשארים במכשיר הזה בלבד.');
+  }
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -1626,6 +1879,9 @@ function MainApp() {
           <h1>גדא י.קרן בע״מ</h1>
           <p>סוכן חכם לקווי חלוקה • {nowClock}</p>
         </div>
+        <button type="button" className={`sync-pill sync-${syncStatus}`} onClick={() => setTab('backup')}>
+          {syncStatus === 'ok' ? '☁ מסונכרן' : syncStatus === 'connecting' ? '☁ מתחבר…' : syncStatus === 'error' ? '☁ שגיאה' : '☁ מקומי'}
+        </button>
         {euroCount > 0 && <span className="badge badge-danger">🚨 {euroCount} יורו</span>}
       </header>
 
@@ -1878,6 +2134,194 @@ function MainApp() {
 
         {tab === 'weekly' && (
           <div>
+            <div className="card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <h2>טבלת קווי חלוקה שבועית (ראשון – חמישי)</h2>
+                {weeklyOrders.length > 0 && (
+                  <button type="button" className="btn btn-sm" onClick={clearWeeklyOrders}>
+                    נקה הזמנות שבוע
+                  </button>
+                )}
+              </div>
+
+              <div className="week-table-wrap">
+                <div className="week-days">
+                  {DAYS_LIST.map((d) => {
+                    const dayOrders = weeklyOrders.filter((o) => o.day === d);
+                    const dayPallets = dayOrders.reduce((s, o) => s + o.pallets, 0);
+                    return (
+                      <section key={d} className="day-block">
+                        <div className="day-head">
+                            <div>יום {DAY_SHORT_LABELS[d]} ({d}׳)</div>
+                            <small style={{ color: '#e2e8f0', fontWeight: 600 }}>
+                              {dayOrders.length} הזמנות • {dayPallets} משטחים
+                            </small>
+                            <div style={{ marginTop: 4 }}>
+                              <button
+                                type="button"
+                                className="btn btn-gold btn-xs"
+                                onClick={() => {
+                                  handleDayChange(d);
+                                  setOnlyActiveToday(dayOrders.length > 0);
+                                  setTab('route');
+                                }}
+                              >
+                                סדר מסלול ➔
+                              </button>
+                            </div>
+                          </div>
+                        <div className="day-body">
+                            {dayOrders.length === 0 ? (
+                              <div className="empty-day-cell">אין הזמנות משובצות</div>
+                            ) : (
+                              dayOrders.map((ord) => {
+                                const branchInfo = branches.find((b) => b.id === ord.branchId);
+                                const isEuro = Boolean(branchInfo?.requiresEuroPallet);
+                                const isMerch = Boolean(branchInfo?.needsMerchandiser);
+                                const isEarly = Boolean(branchInfo?.earlyDropoff);
+                                const hasRet = ord.hasReturns || Boolean(branchInfo?.hasReturns);
+
+                                return (
+                                  <div
+                                    key={ord.id}
+                                    className={`week-order-card ${isEuro ? 'card-euro-border' : ''} ${
+                                      ord.delivered ? 'stop-done' : ''
+                                    }`}
+                                  >
+                                    <div className="week-order-title">
+                                      <b>{ord.branchName}</b>
+                                      <span className="pallet-pill">{ord.pallets} מש׳</span>
+                                    </div>
+                                    <div className="week-order-city">{ord.city}</div>
+
+                                    {isEuro && (
+                                      <div className="euro-critical-mini">
+                                        🚨 חובה משטח יורו! (מעלית/דלת)
+                                      </div>
+                                    )}
+
+                                    <div className="tag-row">
+                                      <span className={`tag ${isMerch ? 'tag-merch' : 'tag-neutral'}`}>
+                                        {isMerch ? '👷 סדרן: כן' : 'סדרן: לא'}
+                                      </span>
+                                      {hasRet && (
+                                        <span className="tag tag-returns">🔄 יש החזרות</span>
+                                      )}
+                                      {isEarly && (
+                                        <span className="tag tag-early">🟢 בלי חתימה</span>
+                                      )}
+                                    </div>
+
+                                    {ord.dueDate && (
+                                      <div className="tag tag-end" style={{ marginTop: 4 }}>
+                                        📅 נדחה לתאריך {formatDueDate(ord.dueDate)}
+                                      </div>
+                                    )}
+                                    {branchInfo && branchInfo.day !== ord.day && !ord.dueDate && (
+                                      <div className="tag tag-start" style={{ marginTop: 4 }}>
+                                        הועבר (יום קבוע: {DAY_SHORT_LABELS[branchInfo.day]})
+                                      </div>
+                                    )}
+                                    {ord.returnsNote && (
+                                      <div className="mini-note">🔄 {ord.returnsNote}</div>
+                                    )}
+                                    {ord.orderNote && (
+                                      <div className="mini-note">📝 {ord.orderNote}</div>
+                                    )}
+
+                                    <div className="order-move-row">
+                                      <select
+                                        className="order-day-select"
+                                        aria-label="שנה יום הזמנה"
+                                        value={ord.day}
+                                        onChange={(e) => changeOrderDay(ord.id, e.target.value as DayCode)}
+                                      >
+                                        {DAYS_LIST.map((dd) => (
+                                          <option key={dd} value={dd}>
+                                            יום {DAY_SHORT_LABELS[dd]}
+                                          </option>
+                                        ))}
+                                      </select>
+                                      <button
+                                        type="button"
+                                        className="btn btn-xs"
+                                        onClick={() => {
+                                          setPostponingId(postponingId === ord.id ? '' : ord.id);
+                                          setPostponeDate(ord.dueDate || '');
+                                          setPostponeErr('');
+                                        }}
+                                      >
+                                        📅 דחה לתאריך
+                                      </button>
+                                      {branchInfo && (branchInfo.day !== ord.day || ord.dueDate) && (
+                                        <button
+                                          type="button"
+                                          className="btn btn-xs"
+                                          onClick={() => resetOrderDay(ord.id, branchInfo.day)}
+                                        >
+                                          ↩ ליום הקבוע
+                                        </button>
+                                      )}
+                                    </div>
+                                    {postponingId === ord.id && (
+                                      <div className="postpone-box">
+                                        <label>
+                                          הסניף רוצה לקבל בתאריך:
+                                          <input
+                                            type="date"
+                                            value={postponeDate}
+                                            onChange={(e) => setPostponeDate(e.target.value)}
+                                          />
+                                        </label>
+                                        {postponeErr && <div className="postpone-err">{postponeErr}</div>}
+                                        <button type="button" className="btn btn-gold btn-xs" onClick={() => applyPostpone(ord.id)}>
+                                          שמור ושבץ ליום המתאים
+                                        </button>
+                                      </div>
+                                    )}
+
+                                    <div className="week-order-actions">
+                                      <button
+                                        type="button"
+                                        className={`btn btn-xs ${ord.delivered ? 'btn-done' : ''}`}
+                                        onClick={() => toggleOrderDelivered(ord.id, ord.branchId)}
+                                      >
+                                        {ord.delivered ? '✔ נפרק' : 'סמן נפרק'}
+                                      </button>
+                                      {branchInfo && (
+                                        <button
+                                          type="button"
+                                          className="btn btn-xs"
+                                          onClick={() => {
+                                            setIsAddingNew(false);
+                                            setEditingBranch(branchInfo);
+                                          }}
+                                        >
+                                          ✏️
+                                        </button>
+                                      )}
+                                      <button
+                                        type="button"
+                                        className="btn btn-xs btn-del"
+                                        onClick={() => removeWeeklyOrder(ord.id, ord.branchId)}
+                                      >
+                                        ✕
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })
+                            )}
+                          </div>
+                      </section>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <details className="add-orders" open={weeklyOrders.length === 0}>
+              <summary>➕ הוספת הזמנות</summary>
             <div className="card wa-box">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <h2>📲 הדבקה מהירה מהוואטסאפ</h2>
@@ -2061,337 +2505,27 @@ function MainApp() {
                 </button>
               </form>
             </div>
-
-            <div className="card">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                <h2>טבלת קווי חלוקה שבועית (ראשון – חמישי)</h2>
-                {weeklyOrders.length > 0 && (
-                  <button type="button" className="btn btn-sm" onClick={clearWeeklyOrders}>
-                    נקה הזמנות שבוע
-                  </button>
-                )}
-              </div>
-
-              <div className="week-table-wrap">
-                <table className="week-table">
-                  <thead>
-                    <tr>
-                      {DAYS_LIST.map((d) => {
-                        const dayOrders = weeklyOrders.filter((o) => o.day === d);
-                        const dayPallets = dayOrders.reduce((s, o) => s + o.pallets, 0);
-                        return (
-                          <th key={d}>
-                            <div>יום {DAY_SHORT_LABELS[d]} ({d}׳)</div>
-                            <small style={{ color: '#e2e8f0', fontWeight: 600 }}>
-                              {dayOrders.length} הזמנות • {dayPallets} משטחים
-                            </small>
-                            <div style={{ marginTop: 4 }}>
-                              <button
-                                type="button"
-                                className="btn btn-gold btn-xs"
-                                onClick={() => {
-                                  handleDayChange(d);
-                                  setOnlyActiveToday(dayOrders.length > 0);
-                                  setTab('route');
-                                }}
-                              >
-                                סדר מסלול ➔
-                              </button>
-                            </div>
-                          </th>
-                        );
-                      })}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      {DAYS_LIST.map((d) => {
-                        const dayOrders = weeklyOrders.filter((o) => o.day === d);
-                        return (
-                          <td key={d} className="week-day-col">
-                            {dayOrders.length === 0 ? (
-                              <div className="empty-day-cell">אין הזמנות משובצות</div>
-                            ) : (
-                              dayOrders.map((ord) => {
-                                const branchInfo = branches.find((b) => b.id === ord.branchId);
-                                const isEuro = Boolean(branchInfo?.requiresEuroPallet);
-                                const isMerch = Boolean(branchInfo?.needsMerchandiser);
-                                const isEarly = Boolean(branchInfo?.earlyDropoff);
-                                const hasRet = ord.hasReturns || Boolean(branchInfo?.hasReturns);
-
-                                return (
-                                  <div
-                                    key={ord.id}
-                                    className={`week-order-card ${isEuro ? 'card-euro-border' : ''} ${
-                                      ord.delivered ? 'stop-done' : ''
-                                    }`}
-                                  >
-                                    <div className="week-order-title">
-                                      <b>{ord.branchName}</b>
-                                      <span className="pallet-pill">{ord.pallets} מש׳</span>
-                                    </div>
-                                    <div className="week-order-city">{ord.city}</div>
-
-                                    {isEuro && (
-                                      <div className="euro-critical-mini">
-                                        🚨 חובה משטח יורו! (מעלית/דלת)
-                                      </div>
-                                    )}
-
-                                    <div className="tag-row">
-                                      <span className={`tag ${isMerch ? 'tag-merch' : 'tag-neutral'}`}>
-                                        {isMerch ? '👷 סדרן: כן' : 'סדרן: לא'}
-                                      </span>
-                                      {hasRet && (
-                                        <span className="tag tag-returns">🔄 יש החזרות</span>
-                                      )}
-                                      {isEarly && (
-                                        <span className="tag tag-early">🟢 בלי חתימה</span>
-                                      )}
-                                    </div>
-
-                                    {ord.dueDate && (
-                                      <div className="tag tag-end" style={{ marginTop: 4 }}>
-                                        📅 נדחה לתאריך {formatDueDate(ord.dueDate)}
-                                      </div>
-                                    )}
-                                    {branchInfo && branchInfo.day !== ord.day && !ord.dueDate && (
-                                      <div className="tag tag-start" style={{ marginTop: 4 }}>
-                                        הועבר (יום קבוע: {DAY_SHORT_LABELS[branchInfo.day]})
-                                      </div>
-                                    )}
-                                    {ord.returnsNote && (
-                                      <div className="mini-note">🔄 {ord.returnsNote}</div>
-                                    )}
-                                    {ord.orderNote && (
-                                      <div className="mini-note">📝 {ord.orderNote}</div>
-                                    )}
-
-                                    <div className="order-move-row">
-                                      <select
-                                        className="order-day-select"
-                                        aria-label="שנה יום הזמנה"
-                                        value={ord.day}
-                                        onChange={(e) => changeOrderDay(ord.id, e.target.value as DayCode)}
-                                      >
-                                        {DAYS_LIST.map((dd) => (
-                                          <option key={dd} value={dd}>
-                                            יום {DAY_SHORT_LABELS[dd]}
-                                          </option>
-                                        ))}
-                                      </select>
-                                      <button
-                                        type="button"
-                                        className="btn btn-xs"
-                                        onClick={() => {
-                                          setPostponingId(postponingId === ord.id ? '' : ord.id);
-                                          setPostponeDate(ord.dueDate || '');
-                                          setPostponeErr('');
-                                        }}
-                                      >
-                                        📅 דחה לתאריך
-                                      </button>
-                                      {branchInfo && (branchInfo.day !== ord.day || ord.dueDate) && (
-                                        <button
-                                          type="button"
-                                          className="btn btn-xs"
-                                          onClick={() => resetOrderDay(ord.id, branchInfo.day)}
-                                        >
-                                          ↩ ליום הקבוע
-                                        </button>
-                                      )}
-                                    </div>
-                                    {postponingId === ord.id && (
-                                      <div className="postpone-box">
-                                        <label>
-                                          הסניף רוצה לקבל בתאריך:
-                                          <input
-                                            type="date"
-                                            value={postponeDate}
-                                            onChange={(e) => setPostponeDate(e.target.value)}
-                                          />
-                                        </label>
-                                        {postponeErr && <div className="postpone-err">{postponeErr}</div>}
-                                        <button type="button" className="btn btn-gold btn-xs" onClick={() => applyPostpone(ord.id)}>
-                                          שמור ושבץ ליום המתאים
-                                        </button>
-                                      </div>
-                                    )}
-
-                                    <div className="week-order-actions">
-                                      <button
-                                        type="button"
-                                        className={`btn btn-xs ${ord.delivered ? 'btn-done' : ''}`}
-                                        onClick={() => toggleOrderDelivered(ord.id, ord.branchId)}
-                                      >
-                                        {ord.delivered ? '✔ נפרק' : 'סמן נפרק'}
-                                      </button>
-                                      {branchInfo && (
-                                        <button
-                                          type="button"
-                                          className="btn btn-xs"
-                                          onClick={() => {
-                                            setIsAddingNew(false);
-                                            setEditingBranch(branchInfo);
-                                          }}
-                                        >
-                                          ✏️
-                                        </button>
-                                      )}
-                                      <button
-                                        type="button"
-                                        className="btn btn-xs btn-del"
-                                        onClick={() => removeWeeklyOrder(ord.id, ord.branchId)}
-                                      >
-                                        ✕
-                                      </button>
-                                    </div>
-                                  </div>
-                                );
-                              })
-                            )}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
+            </details>
           </div>
         )}
 
         {tab === 'route' && (
           <div>
-            <div className="card">
-              <h2>סוכן חכם - תכנון קו מקצרין</h2>
-              <div className="grid-2">
-                <label>
-                  יום חלוקה
-                  <select
-                    value={selectedDay}
-                    onChange={(e) => handleDayChange(e.target.value as DayCode)}
-                  >
-                    <option value="א">ראשון - צפון</option>
-                    <option value="ב">שני - מרכז</option>
-                    <option value="ג">שלישי - דרום</option>
-                    <option value="ד">רביעי - מרכז עמוק</option>
-                    <option value="ה">חמישי - צפון + שרון</option>
-                  </select>
-                </label>
-                <label>
-                  שעת יציאה מקצרין
-                  <input
-                    type="time"
-                    value={departureTime}
-                    onChange={(e) => setDepartureTime(e.target.value)}
-                  />
-                </label>
-              </div>
-
-              <div className="filter-pills">
-                <button
-                  type="button"
-                  className={!onlyActiveToday ? 'pill active' : 'pill'}
-                  onClick={() => setOnlyActiveToday(false)}
-                >
-                  כל סניפי היום ({dayBranchesAll.length})
+            <div className="day-chips">
+              {DAYS_LIST.map((d) => (
+                <button key={d} type="button" className={`day-chip ${selectedDay === d ? 'on' : ''}`} onClick={() => handleDayChange(d)}>
+                  {DAY_SHORT_LABELS[d]}
+                  <small>{weeklyOrders.filter((o) => o.day === d).length}</small>
                 </button>
-                <button
-                  type="button"
-                  className={onlyActiveToday ? 'pill active' : 'pill'}
-                  onClick={() => setOnlyActiveToday(true)}
-                >
-                  רק הזמנות משובצות ({activeDayCount})
-                </button>
-              </div>
-
-              <div className="grid-2" style={{ marginTop: 8 }}>
-                <label>
-                  נקודת התחלה
-                  <select value={customStartId} onChange={(e) => setCustomStartId(e.target.value)}>
-                    <option value="">🤖 בחירה חכמה אוטומטית</option>
-                    {branchesForRouting.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.name} {b.earlyDropoff ? '(השארה בלי חתימה)' : ''}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  נקודת סיום לפני חזרה לקצרין
-                  <select value={customEndId} onChange={(e) => setCustomEndId(e.target.value)}>
-                    <option value="">🤖 בחירה חכמה אוטומטית</option>
-                    {branchesForRouting.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-
-              <div className="agent-box">
-                <div className="agent-title">🧠 המלצת הסוכן החכם לקו זה:</div>
-                <div>
-                  <b>התחלה:</b> {smartRoute.startReason}
-                </div>
-                <div>
-                  <b>סיום:</b> {smartRoute.endReason}
-                </div>
-                <div className="agent-stats">
-                  <span>📏 ~{smartRoute.totalKm} ק״מ</span>
-                  <span>📦 {totalPalletsInRoute} משטחים</span>
-                  {euroStopsInRoute > 0 && (
-                    <span style={{ color: '#b91c1c' }}>🚨 {euroStopsInRoute} חובת יורו</span>
-                  )}
-                  {returnStopsInRoute > 0 && (
-                    <span style={{ color: '#6d28d9' }}>🔄 {returnStopsInRoute} החזרות</span>
-                  )}
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
-                <a
-                  className="btn btn-gold"
-                  href={buildFullGoogleMapsRoute(smartRoute.ordered)}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  🗺️ מסלול מלא ב-Maps
-                </a>
-                {smartRoute.ordered.length > 9 && (
-                  <small style={{ flexBasis: '100%', color: '#64748b' }}>
-                    Google Maps מקבל עד 9 תחנות: בקישור יופיעו 9 התחנות הראשונות מתוך {smartRoute.ordered.length}.
-                  </small>
-                )}
-                {stopsWithEta.length > 0 && (
-                  <>
-                    <button type="button" className="btn btn-done" onClick={copyRouteToWhatsApp}>
-                      📋 העתק קו לוואטסאפ
-                    </button>
-                    <a
-                      className="btn"
-                      href={`https://wa.me/?text=${encodeURIComponent(whatsAppRouteText)}`}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      📲 שלח ישירות לוואטסאפ
-                    </a>
-                  </>
-                )}
-              </div>
-
-              {copiedRouteToast && <div className="assigned-toast">{copiedRouteToast}</div>}
+              ))}
             </div>
-
             <div className="route-hero">
               <div className="rh-summary">
                 {stopsWithEta.length > 0
                   ? `סיום בשעה ${routeTotals.endTime} • ${stopsWithEta.length} עצירות • ${routeTotals.km} ק״מ`
                   : 'אין עצירות'}
               </div>
-              <div className="rh-title">{DAY_NAMES[selectedDay]}</div>
+              <div className="rh-title">יום {DAY_SHORT_LABELS[selectedDay]}</div>
               <RouteMap
                 showLine
                 points={stopsWithEta.map(({ branch: b }, idx) => ({
@@ -2531,6 +2665,131 @@ function MainApp() {
                 <button type="button" className="btn btn-done" onClick={copyRouteToWhatsApp}>📋 וואטסאפ</button>
               </div>
             )}
+            <details className="route-settings">
+              <summary>⚙ הגדרות קו: יום, שעת יציאה, התחלה וסיום</summary>
+            <div className="card">
+              <h2>סוכן חכם - תכנון קו מקצרין</h2>
+              <div className="grid-2">
+                <label>
+                  יום חלוקה
+                  <select
+                    value={selectedDay}
+                    onChange={(e) => handleDayChange(e.target.value as DayCode)}
+                  >
+                    <option value="א">ראשון - צפון</option>
+                    <option value="ב">שני - מרכז</option>
+                    <option value="ג">שלישי - דרום</option>
+                    <option value="ד">רביעי - מרכז עמוק</option>
+                    <option value="ה">חמישי - צפון + שרון</option>
+                  </select>
+                </label>
+                <label>
+                  שעת יציאה מקצרין
+                  <input
+                    type="time"
+                    value={departureTime}
+                    onChange={(e) => setDepartureTime(e.target.value)}
+                  />
+                </label>
+              </div>
+
+              <div className="filter-pills">
+                <button
+                  type="button"
+                  className={!onlyActiveToday ? 'pill active' : 'pill'}
+                  onClick={() => setOnlyActiveToday(false)}
+                >
+                  כל סניפי היום ({dayBranchesAll.length})
+                </button>
+                <button
+                  type="button"
+                  className={onlyActiveToday ? 'pill active' : 'pill'}
+                  onClick={() => setOnlyActiveToday(true)}
+                >
+                  רק הזמנות משובצות ({activeDayCount})
+                </button>
+              </div>
+
+              <div className="grid-2" style={{ marginTop: 8 }}>
+                <label>
+                  נקודת התחלה
+                  <select value={customStartId} onChange={(e) => setCustomStartId(e.target.value)}>
+                    <option value="">🤖 בחירה חכמה אוטומטית</option>
+                    {branchesForRouting.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name} {b.earlyDropoff ? '(השארה בלי חתימה)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  נקודת סיום לפני חזרה לקצרין
+                  <select value={customEndId} onChange={(e) => setCustomEndId(e.target.value)}>
+                    <option value="">🤖 בחירה חכמה אוטומטית</option>
+                    {branchesForRouting.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <div className="agent-box">
+                <div className="agent-title">🧠 המלצת הסוכן החכם לקו זה:</div>
+                <div>
+                  <b>התחלה:</b> {smartRoute.startReason}
+                </div>
+                <div>
+                  <b>סיום:</b> {smartRoute.endReason}
+                </div>
+                <div className="agent-stats">
+                  <span>📏 ~{smartRoute.totalKm} ק״מ</span>
+                  <span>📦 {totalPalletsInRoute} משטחים</span>
+                  {euroStopsInRoute > 0 && (
+                    <span style={{ color: '#b91c1c' }}>🚨 {euroStopsInRoute} חובת יורו</span>
+                  )}
+                  {returnStopsInRoute > 0 && (
+                    <span style={{ color: '#6d28d9' }}>🔄 {returnStopsInRoute} החזרות</span>
+                  )}
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+                <a
+                  className="btn btn-gold"
+                  href={buildFullGoogleMapsRoute(smartRoute.ordered)}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  🗺️ מסלול מלא ב-Maps
+                </a>
+                {smartRoute.ordered.length > 9 && (
+                  <small style={{ flexBasis: '100%', color: '#64748b' }}>
+                    Google Maps מקבל עד 9 תחנות: בקישור יופיעו 9 התחנות הראשונות מתוך {smartRoute.ordered.length}.
+                  </small>
+                )}
+                {stopsWithEta.length > 0 && (
+                  <>
+                    <button type="button" className="btn btn-done" onClick={copyRouteToWhatsApp}>
+                      📋 העתק קו לוואטסאפ
+                    </button>
+                    <a
+                      className="btn"
+                      href={`https://wa.me/?text=${encodeURIComponent(whatsAppRouteText)}`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      📲 שלח ישירות לוואטסאפ
+                    </a>
+                  </>
+                )}
+              </div>
+
+              {copiedRouteToast && <div className="assigned-toast">{copiedRouteToast}</div>}
+            </div>
+
+            </details>
           </div>
         )}
 
@@ -2743,6 +3002,45 @@ function MainApp() {
                 </div>
               </div>
             ))}
+          </div>
+        )}
+
+        {tab === 'backup' && (
+          <div className="card sync-card">
+            <h2>☁ סנכרון בין מכשירים</h2>
+            <p>
+              כך כל הסוכנים והנהגים רואים אותן הזמנות וסניפים. פותחים את האפליקציה בכל מכשיר ומקלידים
+              את אותו קוד.
+            </p>
+            {syncCode ? (
+              <>
+                <div className="sync-code">
+                  קוד סנכרון: <b dir="ltr">{syncCode}</b>
+                </div>
+                <div className="sync-state">
+                  מצב: {syncStatus === 'ok' ? '🟢 מסונכרן' : syncStatus === 'connecting' ? '🟡 מתחבר' : '🔴 שגיאה'}
+                </div>
+                <button type="button" className="btn btn-sm" onClick={disconnectSync}>נתק מהענן</button>
+              </>
+            ) : (
+              <>
+                <input
+                  dir="ltr"
+                  value={syncInput}
+                  onChange={(e) => setSyncInput(e.target.value)}
+                  placeholder="הקלד קוד קיים, או צור חדש"
+                />
+                <div className="stop-actions">
+                  <button type="button" className="btn btn-gold" onClick={() => connectSync(syncInput)}>התחבר</button>
+                  <button type="button" className="btn" onClick={() => setSyncInput(makeSyncCode())}>צור קוד חדש</button>
+                </div>
+                <small>
+                  שים לב: בהתחברות לקוד שכבר קיים, הנתונים מהענן יחליפו את הנתונים שבמכשיר הזה. את הקוד
+                  אל תשתף עם מי שלא אמור לראות את ההזמנות.
+                </small>
+              </>
+            )}
+            {syncMsg && <div className="assigned-toast">{syncMsg}</div>}
           </div>
         )}
 

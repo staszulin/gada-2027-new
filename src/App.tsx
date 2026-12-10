@@ -858,7 +858,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
 
 
 // ===== Cloud sync (Firebase Realtime Database, REST) =====
-const FB_URL = 'https://gada-2027-default-rtdb.firebaseio.com';
+const FB_URL = 'https://gada-2027-default-rtdb.europe-west1.firebasedatabase.app/gadaRoute';
 const SYNC_CODE_KEY = 'gada_sync_code_v1';
 type SyncStatus = 'off' | 'connecting' | 'ok' | 'error';
 

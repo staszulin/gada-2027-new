@@ -77,11 +77,11 @@ const DAY_SHORT_LABELS: Record<DayCode, string> = {
   'ה': 'חמישי',
 };
 const DAY_NAMES: Record<DayCode, string> = {
-  'א': 'ראשון - צפון',
-  'ב': 'שני - מרכז',
-  'ג': 'שלישי - דרום עד דימונה/ערד',
-  'ד': 'רביעי - מרכז עמוק',
-  'ה': 'חמישי - צפון + שרון (חזרה לקצרין)',
+  'א': 'ראשון - צפון (חיפה, קריות, עכו, נהריה, כרמיאל)',
+  'ב': 'שני - גוש דן + שרון',
+  'ג': 'שלישי - דרום רחוק (באר שבע עד ערד)',
+  'ד': 'רביעי - דרום קרוב (אשדוד, אשקלון, קרית גת, שדרות)',
+  'ה': 'חמישי - שפלה + ירושלים והסביבה',
 };
 
 const CITY_COORDS: Record<string, [number, number]> = {
@@ -316,6 +316,19 @@ function zoneOfBranch(b: Pick<Branch, 'city' | 'zone'> | undefined | null): Zone
   if (!b) return 'center';
   return b.zone || zoneOfCity(b.city);
 }
+
+function planDayOfCity(city: string, zone?: ZoneId): DayCode {
+  const z = zone || zoneOfCity(city);
+  if (z === 'north') return 'א';
+  if (z === 'sharon') return 'ב';
+  if (z === 'far') return 'ג';
+  if (z === 'south') return 'ד';
+  if (z === 'jer') return 'ה';
+  // center: Gush Dan on Monday, Shfela (Rishon, Rehovot, Ramla, Lod, Modiin) on Thursday
+  return getCoords(city)[0] >= 32.0 ? 'ב' : 'ה';
+}
+
+const PLAN_FLAG_KEY = 'gada_plan_v1_applied';
 
 function calcRoadKm(cityA: string, cityB: string): number {
   if (cityA === cityB) return 3;
@@ -1450,6 +1463,32 @@ function MainApp() {
     setOrderNoteInput('');
   }
 
+  function applyZonePlan() {
+    const dayById: Record<string, DayCode> = {};
+    const nextBranches = branches.map((b) => {
+      const d = planDayOfCity(b.city, b.zone);
+      dayById[b.id] = d;
+      return { ...b, day: d, dayLabel: DAY_SHORT_LABELS[d] };
+    });
+    setBranches(nextBranches);
+    setWeeklyOrders((prev) =>
+      prev.map((o) => (!o.dueDate && dayById[o.branchId] ? { ...o, day: dayById[o.branchId] } : o))
+    );
+    setLastAssignedMsg('✅ כל הסניפים שובצו לימים לפי תוכנית האזורים.');
+  }
+
+  // one-time migration: put every branch on the zone-based weekly plan
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(PLAN_FLAG_KEY)) return;
+      localStorage.setItem(PLAN_FLAG_KEY, '1');
+    } catch {
+      return;
+    }
+    applyZonePlan();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   function removeWeeklyOrder(orderId: string, branchId: string) {
     const otherOrders = weeklyOrders.filter((o) => o.id !== orderId && o.branchId === branchId);
     setWeeklyOrders((prev) => prev.filter((o) => o.id !== orderId));
@@ -2271,6 +2310,11 @@ function MainApp() {
               </div>
             </div>
 
+            <div className="plan-note">
+              <span>א צפון • ב גוש דן + שרון • ג דרום רחוק • ד דרום קרוב • ה שפלה + ירושלים</span>
+              <button type="button" className="btn btn-xs" onClick={applyZonePlan}>שבץ מחדש לפי התוכנית</button>
+            </div>
+
             <div className="day-detail">
               <div className="dd-head">
                 <h2>
@@ -2704,10 +2748,10 @@ function MainApp() {
                     onChange={(e) => handleDayChange(e.target.value as DayCode)}
                   >
                     <option value="א">ראשון - צפון</option>
-                    <option value="ב">שני - מרכז</option>
-                    <option value="ג">שלישי - דרום</option>
-                    <option value="ד">רביעי - מרכז עמוק</option>
-                    <option value="ה">חמישי - צפון + שרון</option>
+                    <option value="ב">שני - גוש דן + שרון</option>
+                    <option value="ג">שלישי - דרום רחוק</option>
+                    <option value="ד">רביעי - דרום קרוב</option>
+                    <option value="ה">חמישי - שפלה + ירושלים</option>
                   </select>
                 </label>
                 <label>
@@ -2839,10 +2883,10 @@ function MainApp() {
               <select value={dayFilter} onChange={(e) => setDayFilter(e.target.value)}>
                 <option value="all">כל הימים</option>
                 <option value="א">ראשון - צפון</option>
-                <option value="ב">שני - מרכז</option>
-                <option value="ג">שלישי - דרום</option>
-                <option value="ד">רביעי - מרכז עמוק</option>
-                <option value="ה">חמישי - צפון + שרון</option>
+                <option value="ב">שני - גוש דן + שרון</option>
+                <option value="ג">שלישי - דרום רחוק</option>
+                <option value="ד">רביעי - דרום קרוב</option>
+                <option value="ה">חמישי - שפלה + ירושלים</option>
               </select>
               <select value={chainFilter} onChange={(e) => setChainFilter(e.target.value)}>
                 <option value="all">כל הרשתות</option>

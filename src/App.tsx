@@ -29,6 +29,10 @@ export type Branch = {
   activeToday: boolean;
   delivered: boolean;
   addressSource?: string;
+  stopType?: 'delivery' | 'pickup';
+  stopPosition?: 'first' | 'auto' | 'last';
+  stopMinutes?: number;
+  arriveFrom?: string;
 };
 
 export type WeeklyOrder = {
@@ -197,6 +201,10 @@ function normalizeBranch(raw: Record<string, unknown>, idx: number): Branch {
     activeToday: Boolean(raw.activeToday),
     delivered: Boolean(raw.delivered),
     addressSource: String(raw.addressSource || ''),
+    stopType: raw.stopType === 'pickup' ? 'pickup' : 'delivery',
+    stopPosition: raw.stopPosition === 'first' || raw.stopPosition === 'last' ? raw.stopPosition : 'auto',
+    stopMinutes: Number(raw.stopMinutes) > 0 ? Number(raw.stopMinutes) : 25,
+    arriveFrom: /^\d{1,2}:\d{2}$/.test(String(raw.arriveFrom || '')) ? String(raw.arriveFrom) : '',
   };
 }
 
@@ -453,7 +461,8 @@ function buildSmartRoute(
     };
   }
 
-  let startStop: Branch | undefined = candidates.find((b) => b.id === customStartId);
+  let startStop: Branch | undefined =
+    candidates.find((b) => b.id === customStartId) || candidates.find((b) => b.stopPosition === 'first');
   let startReason = '';
 
   if (startStop) {
@@ -489,7 +498,9 @@ function buildSmartRoute(
   }
 
   const remainingAfterStart = candidates.filter((b) => b.id !== startStop!.id);
-  let endStop: Branch | undefined = remainingAfterStart.find((b) => b.id === customEndId);
+  let endStop: Branch | undefined =
+    remainingAfterStart.find((b) => b.id === customEndId) ||
+    remainingAfterStart.find((b) => b.stopPosition === 'last');
   let endReason = '';
 
   if (endStop) {
@@ -838,6 +849,7 @@ function MainApp() {
   const [postponeDate, setPostponeDate] = useState<string>('');
   const [postponeErr, setPostponeErr] = useState<string>('');
   const [showBranchMap, setShowBranchMap] = useState<boolean>(false);
+  const [openStopId, setOpenStopId] = useState<string | null>(null);
 
   useEffect(() => {
     try {
@@ -1152,6 +1164,10 @@ function MainApp() {
     );
   }
 
+  function patchBranch(id: string, patch: Partial<Branch>) {
+    setBranches((prev) => prev.map((b) => (b.id === id ? { ...b, ...patch } : b)));
+  }
+
   function setBranchPallets(id: string, pallets: number) {
     setBranches((prev) =>
       prev.map((b) =>
@@ -1360,12 +1376,38 @@ function MainApp() {
       const eta = formatMinutes(currentMins);
       const openingMins = parseTimeToMinutes(b.opening || '08:00');
       const arrivesBeforeOpen = currentMins < openingMins;
-      currentMins += 25;
+      const waitUntil = b.arriveFrom ? parseTimeToMinutes(b.arriveFrom) : 0;
+      if (waitUntil > currentMins) currentMins = waitUntil;
+      const etaShown = b.arriveFrom && waitUntil >= currentMins ? formatMinutes(currentMins) : eta;
+      currentMins += b.stopMinutes || 25;
       prevCity = b.city;
       const dayOffset = Math.floor(currentMins / 1440);
-      return { branch: b, distFromPrevKm: distKm, eta, arrivesBeforeOpen, dayOffset };
+      return { branch: b, distFromPrevKm: distKm, eta: etaShown, arrivesBeforeOpen, dayOffset, leaveMins: currentMins };
     });
   }, [smartRoute.ordered, departureTime]);
+
+  const routeTotals = useMemo(() => {
+    const startMins = parseTimeToMinutes(departureTime);
+    let km = 0;
+    let mins = 0;
+    stopsWithEta.forEach((st) => {
+      km += st.distFromPrevKm;
+    });
+    if (stopsWithEta.length > 0) mins = stopsWithEta[stopsWithEta.length - 1].leaveMins - startMins;
+    if (stopsWithEta.length > 0) {
+      const back = calcRoadKm(stopsWithEta[stopsWithEta.length - 1].branch.city, 'קצרין');
+      km += back;
+      mins += Math.round((back / 68) * 60);
+    }
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    return {
+      km: Math.round(km),
+      endTime: formatMinutes(startMins + mins),
+      durationText: `${h} שע׳ ${m} דק׳`,
+    };
+  }, [stopsWithEta, departureTime]);
+  const mapsRouteLink = buildFullGoogleMapsRoute(smartRoute.ordered);
 
   const totalPalletsInRoute = smartRoute.ordered.reduce((sum, b) => sum + (b.pallets || 0), 0);
   const euroStopsInRoute = smartRoute.ordered.filter((b) => b.requiresEuroPallet).length;
@@ -2261,8 +2303,13 @@ function MainApp() {
               {copiedRouteToast && <div className="assigned-toast">{copiedRouteToast}</div>}
             </div>
 
-            <div className="card">
-              <h2>🗺️ מפת הקו</h2>
+            <div className="route-hero">
+              <div className="rh-summary">
+                {stopsWithEta.length > 0
+                  ? `סיום בשעה ${routeTotals.endTime} • ${stopsWithEta.length} עצירות • ${routeTotals.km} ק״מ`
+                  : 'אין עצירות'}
+              </div>
+              <div className="rh-title">{DAY_NAMES[selectedDay]}</div>
               <RouteMap
                 showLine
                 points={stopsWithEta.map(({ branch: b }, idx) => ({
@@ -2273,132 +2320,135 @@ function MainApp() {
                   color: b.requiresEuroPallet ? '#dc2626' : b.earlyDropoff ? '#16a34a' : '#0a1a3a',
                 }))}
               />
-            </div>
-
-            <div className="card">
-              <h2>
-                סדר תחנות מומלץ ({stopsWithEta.length}) • {DAY_NAMES[selectedDay]}
-              </h2>
               {stopsWithEta.length === 0 && (
-                <div className="live-match-box">
+                <div className="rh-empty">
                   אין תחנות בקו הזה. {onlyActiveToday ? 'לא שובצו הזמנות ליום הזה, אפשר לעבור ל"כל סניפי היום".' : 'אין סניפים ליום הזה.'}
                 </div>
               )}
-              {stopsWithEta.map(({ branch: b, distFromPrevKm, eta, arrivesBeforeOpen, dayOffset }, idx) => (
-                <div
-                  key={b.id}
-                  className={`stop-card ${b.delivered ? 'stop-done' : ''} ${
-                    b.requiresEuroPallet
-                      ? 'stop-euro-critical'
-                      : b.earlyDropoff
-                      ? 'stop-early'
-                      : ''
-                  }`}
-                >
-                  <div className="stop-header">
-                    <div>
-                      <span className="stop-num">{idx + 1}</span>
-                      <b>{b.name}</b>
-                      {idx === 0 && <span className="tag tag-start">התחלה</span>}
-                      {idx === stopsWithEta.length - 1 && stopsWithEta.length > 1 && (
-                        <span className="tag tag-end">סיום לפני קצרין</span>
-                      )}
-                    </div>
-                    <span className="eta-badge">הגעה ~{eta}{dayOffset > 0 ? ' (למחרת)' : ''}</span>
+              {stopsWithEta.length > 0 && (
+                <div className="tl">
+                  <div className="tl-row tl-start">
+                    <div className="tl-badge tl-home">🏠</div>
+                    <div className="tl-body"><b>קצרין</b><small>נקודת יציאה</small></div>
+                    <div className="tl-time">{departureTime}</div>
                   </div>
-
-                  {b.requiresEuroPallet && (
-                    <div className="euro-critical-banner">
-                      🚨 קריטי: חובה משטח יורו בלבד (80×120) — משטח רגיל לא נכנס במעלית / בדלת!
-                    </div>
-                  )}
-
-                  <div className="stop-meta">
-                    {b.city}
-                    {b.address ? ` • ${b.address}` : ' • (חסרה כתובת מדויקת)'}
-                    {b.phone ? ` • טל׳ ${b.phone}` : ''}
-                    {` • +${distFromPrevKm} ק״מ`}
-                    {b.pallets > 0 ? ` • 📦 ${b.pallets} משטחים` : ''}
-                  </div>
-
-                  <div className="tag-row" style={{ marginTop: 6 }}>
-                    <span className={`tag ${b.needsMerchandiser ? 'tag-merch' : 'tag-neutral'}`}>
-                      {b.needsMerchandiser ? '👷 סדרן: כן (נדרש סדרן)' : 'סדרן: לא'}
-                    </span>
-                    <span className={`tag ${b.hasReturns ? 'tag-returns' : 'tag-neutral'}`}>
-                      {b.hasReturns ? '🔄 יש החזרות לקחת' : 'אין החזרות'}
-                    </span>
-                  </div>
-
-                  {b.hasReturns && b.returnsNote && (
-                    <div className="returns-box">
-                      🔄 <b>פירוט החזרות:</b> {b.returnsNote}
-                    </div>
-                  )}
-
-                  <div className="stop-status-row">
-                    {b.earlyDropoff ? (
-                      <span className="status-ok">
-                        🟢 השארה מוקדמת בלי חתימה — מותר לפרוק בכל שעה
-                      </span>
-                    ) : arrivesBeforeOpen ? (
-                      <span className="status-warn">
-                        🟡 הגעה משוערת {eta} לפני פתיחה ({b.opening}) — נדרשת חתימה
-                      </span>
-                    ) : (
-                      <span className="status-open">
-                        🟢 הסניף פתוח בהגעה (נפתח ב-{b.opening})
-                      </span>
-                    )}
-                  </div>
-
-                  {b.note && <div className="stop-note">📝 {b.note}</div>}
-
-                  <div className="stop-actions">
-                    <a
-                      className="btn btn-gold btn-sm"
-                      href={buildWazeLinkForBranch(b)}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      Waze
-                    </a>
-                    <a
-                      className="btn btn-sm"
-                      href={buildGoogleMapsLinkForBranch(b)}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      Maps
-                    </a>
-                    <button
-                      type="button"
-                      className={`btn btn-sm ${b.hasReturns ? 'btn-returns' : ''}`}
-                      onClick={() => toggleBranchFlag(b.id, 'hasReturns')}
-                    >
-                      {b.hasReturns ? '🔄 החזרות: כן' : '+ החזרות'}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      onClick={() => {
-                        setIsAddingNew(false);
-                        setEditingBranch(b);
-                      }}
-                    >
-                      ✏️ ערוך
-                    </button>
-                    <button
-                      type="button"
-                      className={`btn btn-sm ${b.delivered ? 'btn-done' : ''}`}
-                      onClick={() => toggleBranchFlag(b.id, 'delivered')}
-                    >
-                      {b.delivered ? '✔ נפרק' : 'נפרק'}
-                    </button>
+                  {stopsWithEta.map(({ branch: b, distFromPrevKm, eta, arrivesBeforeOpen, dayOffset }, idx) => {
+                    const open = openStopId === b.id;
+                    return (
+                      <div key={b.id} className={`tl-item ${b.delivered ? 'tl-done' : ''} ${open ? 'tl-open' : ''}`}>
+                        <div className="tl-row" onClick={() => setOpenStopId(open ? null : b.id)}>
+                          <div className={`tl-badge ${b.requiresEuroPallet ? 'tl-euro' : b.earlyDropoff ? 'tl-early' : ''}`}>
+                            {b.delivered ? '✔' : `A${idx + 1}`}
+                          </div>
+                          <div className="tl-body">
+                            <b>{b.name}</b>
+                            <small>{b.address ? b.address : 'חסרה כתובת'} • {b.city}</small>
+                            <div className="tl-tags">
+                              {b.stopType === 'pickup' && <span>⬆ איסוף</span>}
+                              {b.stopPosition === 'first' && <span>📌 ראשונה</span>}
+                              {b.stopPosition === 'last' && <span>📌 אחרונה</span>}
+                              {b.arriveFrom && <span>🕐 מ-{b.arriveFrom}</span>}
+                              {b.requiresEuroPallet && <span>🚨 יורו</span>}
+                              {b.earlyDropoff && <span>🟢 השארה</span>}
+                              {b.needsMerchandiser && <span>👷 סדרן</span>}
+                              {b.hasReturns && <span>🔄 החזרות</span>}
+                              {b.pallets > 0 && <span>📦 {b.pallets}</span>}
+                              {!b.earlyDropoff && arrivesBeforeOpen && <span className="tl-warn">⏰ לפני פתיחה</span>}
+                            </div>
+                          </div>
+                          <div className="tl-time">
+                            {eta}
+                            <small>{dayOffset > 0 ? 'למחרת' : `+${distFromPrevKm} ק״מ`}</small>
+                          </div>
+                        </div>
+                        {open && (
+                          <div className="tl-detail">
+                            {b.requiresEuroPallet && (
+                              <div className="euro-critical-banner">
+                                🚨 חובה משטח יורו בלבד (80×120) — משטח רגיל לא נכנס!
+                              </div>
+                            )}
+                            <div className="stop-meta">
+                              {b.phone ? `טל׳ ${b.phone} • ` : ''}
+                              {b.earlyDropoff
+                                ? 'השארה מוקדמת בלי חתימה'
+                                : arrivesBeforeOpen
+                                ? `הגעה ${eta} לפני פתיחה (${b.opening}) — נדרשת חתימה`
+                                : `פתוח בהגעה (נפתח ב-${b.opening})`}
+                            </div>
+                            <div className="stop-edit">
+                              <div className="se-row"><span>סוג</span>
+                                <div className="seg">
+                                  <button type="button" className={b.stopType !== 'pickup' ? 'on' : ''} onClick={() => patchBranch(b.id, { stopType: 'delivery' })}>מסירה</button>
+                                  <button type="button" className={b.stopType === 'pickup' ? 'on' : ''} onClick={() => patchBranch(b.id, { stopType: 'pickup' })}>איסוף</button>
+                                </div>
+                              </div>
+                              <div className="se-row"><span>משטחים</span>
+                                <div className="stepper">
+                                  <button type="button" onClick={() => setBranchPallets(b.id, Math.max(0, (b.pallets || 0) - 1))}>−</button>
+                                  <b>{b.pallets || 0}</b>
+                                  <button type="button" onClick={() => setBranchPallets(b.id, (b.pallets || 0) + 1)}>+</button>
+                                </div>
+                              </div>
+                              <div className="se-row"><span>סידור</span>
+                                <div className="seg">
+                                  {([['first', 'ראשונה'], ['auto', 'אוטומטי'], ['last', 'אחרונה']] as const).map(([v, t]) => (
+                                    <button key={v} type="button" className={(b.stopPosition || 'auto') === v ? 'on' : ''} onClick={() => patchBranch(b.id, { stopPosition: v })}>{t}</button>
+                                  ))}
+                                </div>
+                              </div>
+                              <div className="se-row"><span>שעת הגעה</span>
+                                <div className="se-inline">
+                                  <input type="time" value={b.arriveFrom || ''} onChange={(e) => patchBranch(b.id, { arriveFrom: e.target.value })} />
+                                  {b.arriveFrom ? <button type="button" onClick={() => patchBranch(b.id, { arriveFrom: '' })}>בכל עת</button> : <em>בכל עת</em>}
+                                </div>
+                              </div>
+                              <div className="se-row"><span>משך עצירה</span>
+                                <select value={b.stopMinutes || 25} onChange={(e) => patchBranch(b.id, { stopMinutes: Number(e.target.value) })}>
+                                  {[5, 10, 15, 20, 25, 30, 45, 60, 90].map((m) => (<option key={m} value={m}>{m} דק׳</option>))}
+                                </select>
+                              </div>
+                              <textarea className="se-note" placeholder="הוספת הערות" value={b.note} onChange={(e) => patchBranch(b.id, { note: e.target.value })} />
+                            </div>
+                            {b.hasReturns && b.returnsNote && (
+                              <div className="returns-box">🔄 <b>החזרות:</b> {b.returnsNote}</div>
+                            )}
+                            <div className="stop-actions">
+                              <a className="btn btn-gold btn-sm" href={buildWazeLinkForBranch(b)} target="_blank" rel="noreferrer">Waze</a>
+                              <a className="btn btn-sm" href={buildGoogleMapsLinkForBranch(b)} target="_blank" rel="noreferrer">Maps</a>
+                              <button type="button" className={`btn btn-sm ${b.hasReturns ? 'btn-returns' : ''}`} onClick={() => toggleBranchFlag(b.id, 'hasReturns')}>
+                                {b.hasReturns ? '🔄 החזרות: כן' : '+ החזרות'}
+                              </button>
+                              <button type="button" className="btn btn-sm" onClick={() => { setIsAddingNew(false); setEditingBranch(b); }}>
+                                ✏️ ערוך
+                              </button>
+                              <button type="button" className={`btn btn-sm ${b.delivered ? 'btn-done' : ''}`} onClick={() => toggleBranchFlag(b.id, 'delivered')}>
+                                {b.delivered ? '✔ נפרק' : 'נפרק'}
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                  <div className="tl-row tl-start">
+                    <div className="tl-badge tl-home">🏠</div>
+                    <div className="tl-body"><b>חזרה לקצרין</b><small>{routeTotals.km} ק״מ בסך הכל</small></div>
+                    <div className="tl-time">{routeTotals.endTime}</div>
                   </div>
                 </div>
-              ))}
+              )}
             </div>
+            {stopsWithEta.length > 0 && (
+              <div className="route-bar">
+                <div className="rb-time">
+                  <b>{routeTotals.durationText}</b>
+                  <small>📦 {totalPalletsInRoute} משטחים</small>
+                </div>
+                <a className="btn btn-gold" href={mapsRouteLink} target="_blank" rel="noreferrer">🗺️ נווט</a>
+                <button type="button" className="btn btn-done" onClick={copyRouteToWhatsApp}>📋 וואטסאפ</button>
+              </div>
+            )}
           </div>
         )}
 

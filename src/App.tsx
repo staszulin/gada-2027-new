@@ -987,6 +987,8 @@ function MainApp() {
 
   const [waRawText, setWaRawText] = useState('');
   const [orderBranchInput, setOrderBranchInput] = useState('');
+  const [pickedBranchId, setPickedBranchId] = useState<string | null>(null);
+  const [orderChain, setOrderChain] = useState('');
   const [orderCityInput, setOrderCityInput] = useState('');
   const [orderPalletsInput, setOrderPalletsInput] = useState<number>(1);
   const [orderHasReturns, setOrderHasReturns] = useState<boolean>(false);
@@ -1346,24 +1348,45 @@ function MainApp() {
   }
 
   const matchedOrderBranch = useMemo(() => {
+    if (pickedBranchId) return branches.find((b) => b.id === pickedBranchId) || null;
     const bName = orderBranchInput.trim();
     const bCity = orderCityInput.trim();
-    if (!bName && !bCity) return null;
-
-    const exact = branches.find(
-      (b) => b.name.trim() === bName && (!bCity || b.city.trim() === bCity)
+    if (!bName) return null;
+    return (
+      branches.find((b) => b.name.trim() === bName && (!bCity || b.city.trim() === bCity)) || null
     );
-    if (exact) return exact;
+  }, [pickedBranchId, orderBranchInput, orderCityInput, branches]);
 
-    if (bName.length >= 2) {
-      return (
-        branches.find(
-          (b) => b.name.includes(bName) && (!bCity || b.city.includes(bCity))
-        ) || null
-      );
+  const orderChains = useMemo(() => {
+    const c: Record<string, number> = {};
+    branches.forEach((b) => {
+      c[b.chain] = (c[b.chain] || 0) + 1;
+    });
+    return Object.entries(c).sort((a, b) => b[1] - a[1]).map(([k]) => k);
+  }, [branches]);
+
+  const orderResults = useMemo(() => {
+    const q = orderBranchInput.trim();
+    if (pickedBranchId || (!q && !orderChain)) return [];
+    const toks = q.split(/\s+/).filter(Boolean);
+    return branches
+      .filter((b) => {
+        if (orderChain && b.chain !== orderChain) return false;
+        const hay = `${b.name} ${b.chain} ${b.city} ${b.address || ''}`;
+        return toks.every((t) => hay.includes(t));
+      })
+      .sort((a, b) => a.city.localeCompare(b.city, 'he') || a.name.localeCompare(b.name, 'he'));
+  }, [orderBranchInput, orderChain, pickedBranchId, branches]);
+
+  function pickOrderBranch(b: Branch) {
+    setPickedBranchId(b.id);
+    setOrderBranchInput(b.name);
+    setOrderCityInput(b.city);
+    if (b.hasReturns) {
+      setOrderHasReturns(true);
+      setOrderReturnsNote(b.returnsNote || '');
     }
-    return null;
-  }, [orderBranchInput, orderCityInput, branches]);
+  }
 
   function handleOrderBranchChange(val: string) {
     setOrderBranchInput(val);
@@ -1456,6 +1479,8 @@ function MainApp() {
     );
 
     setOrderBranchInput('');
+    setPickedBranchId(null);
+    setOrderChain('');
     setOrderCityInput('');
     setOrderPalletsInput(1);
     setOrderHasReturns(false);
@@ -2220,10 +2245,13 @@ function MainApp() {
             <form className="card quick-add" onSubmit={handleAddIncomingOrder}>
               <div className="qa-row">
                 <input
-                  list="branch-names"
                   value={orderBranchInput}
-                  onChange={(e) => setOrderBranchInput(e.target.value)}
-                  placeholder="שם סניף להזמנה…"
+                  onChange={(e) => {
+                    setOrderBranchInput(e.target.value);
+                    setPickedBranchId(null);
+                    setOrderCityInput('');
+                  }}
+                  placeholder="חפש: רשת, עיר או כתובת…"
                   autoComplete="off"
                 />
                 <div className="stepper">
@@ -2233,13 +2261,34 @@ function MainApp() {
                 </div>
                 <button type="submit" className="btn btn-gold">הוסף</button>
               </div>
-              <datalist id="branch-names">
-                {branches.map((b) => (
-                  <option key={b.id} value={b.name}>
-                    {b.city}
-                  </option>
+              <div className="qa-chains">
+                {orderChains.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    className={`chip ${orderChain === c ? 'on' : ''}`}
+                    onClick={() => {
+                      setOrderChain(orderChain === c ? '' : c);
+                      setPickedBranchId(null);
+                    }}
+                  >
+                    {c}
+                  </button>
                 ))}
-              </datalist>
+              </div>
+              {orderResults.length > 0 && (
+                <div className="qa-results">
+                  <div className="qa-count">{orderResults.length} סניפים — בחר אחד</div>
+                  {orderResults.slice(0, 60).map((b) => (
+                    <button key={b.id} type="button" className="qa-item" onClick={() => pickOrderBranch(b)}>
+                      <b>{b.name}</b>
+                      <span>{b.city}{b.address ? ` • ${b.address}` : ''}</span>
+                      <em>{DAY_SHORT_LABELS[b.day]}</em>
+                    </button>
+                  ))}
+                  {orderResults.length > 60 && <div className="qa-count">מוצגים 60 — הקלד עיר לצמצום</div>}
+                </div>
+              )}
               {matchedOrderBranch ? (
                 <div className="qa-hint">
                   ישובץ ליום <b>{DAY_SHORT_LABELS[matchedOrderBranch.day]}</b> • {ZONES.find((z) => z.id === zoneOfBranch(matchedOrderBranch))?.label}

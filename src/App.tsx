@@ -203,7 +203,7 @@ function normalizeBranch(raw: Record<string, unknown>, idx: number): Branch {
     addressSource: String(raw.addressSource || ''),
     stopType: raw.stopType === 'pickup' ? 'pickup' : 'delivery',
     stopPosition: raw.stopPosition === 'first' || raw.stopPosition === 'last' ? raw.stopPosition : 'auto',
-    stopMinutes: Number(raw.stopMinutes) > 0 ? Number(raw.stopMinutes) : 25,
+    stopMinutes: Number(raw.stopMinutes) > 0 ? Number(raw.stopMinutes) : 15,
     arriveFrom: /^\d{1,2}:\d{2}$/.test(String(raw.arriveFrom || '')) ? String(raw.arriveFrom) : '',
   };
 }
@@ -1379,7 +1379,7 @@ function MainApp() {
       const waitUntil = b.arriveFrom ? parseTimeToMinutes(b.arriveFrom) : 0;
       if (waitUntil > currentMins) currentMins = waitUntil;
       const etaShown = b.arriveFrom && waitUntil >= currentMins ? formatMinutes(currentMins) : eta;
-      currentMins += b.stopMinutes || 25;
+      currentMins += b.stopMinutes || 15;
       prevCity = b.city;
       const dayOffset = Math.floor(currentMins / 1440);
       return { branch: b, distFromPrevKm: distKm, eta: etaShown, arrivesBeforeOpen, dayOffset, leaveMins: currentMins };
@@ -2404,7 +2404,7 @@ function MainApp() {
                                 </div>
                               </div>
                               <div className="se-row"><span>משך עצירה</span>
-                                <select value={b.stopMinutes || 25} onChange={(e) => patchBranch(b.id, { stopMinutes: Number(e.target.value) })}>
+                                <select value={b.stopMinutes || 15} onChange={(e) => patchBranch(b.id, { stopMinutes: Number(e.target.value) })}>
                                   {[5, 10, 15, 20, 25, 30, 45, 60, 90].map((m) => (<option key={m} value={m}>{m} דק׳</option>))}
                                 </select>
                               </div>

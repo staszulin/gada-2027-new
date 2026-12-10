@@ -1462,3 +1462,9 @@ nav button{font-size:13.5px;padding:12px 2px;white-space:nowrap}
 .assigned-toast{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .qa-undo{flex:none}
 @media (max-width:420px){.qa-two{grid-template-columns:1fr 1fr}.qa-two .stepper{grid-column:1/-1;justify-self:start}}
+
+/* sync safety: warning bar and cloud backups */
+.sync-warning{margin:8px 12px 0;padding:10px 12px;border-radius:12px;background:rgba(251,113,133,.14);border:1px solid rgba(251,113,133,.45);color:#fecdd3;font-weight:700;font-size:14px;line-height:1.4;cursor:pointer}
+.cloud-backups{display:flex;flex-direction:column;gap:6px;margin:12px 0;padding:10px;border:1px solid var(--line2,#2b3a63);border-radius:12px}
+.cloud-backups small{color:var(--muted,#94a3b8)}
+.cloud-backup-list{display:flex;flex-wrap:wrap;gap:6px}

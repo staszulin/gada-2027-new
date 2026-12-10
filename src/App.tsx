@@ -1,0 +1,2226 @@
+import React, { Component, useEffect, useMemo, useState } from 'react';
+import branchesData from './branches.json';
+import './index.css';
+
+export type DayCode = 'א' | 'ב' | 'ג' | 'ד' | 'ה';
+
+export type Branch = {
+  id: string;
+  chain: string;
+  name: string;
+  city: string;
+  address: string;
+  phone: string;
+  region: string;
+  day: DayCode;
+  dayLabel: string;
+  priority: number;
+  opening: string;
+  pallets: number;
+  verified: boolean;
+  note: string;
+  earlyDropoff: boolean;
+  requiresEuroPallet: boolean;
+  needsMerchandiser: boolean;
+  hasReturns: boolean;
+  returnsNote: string;
+  activeToday: boolean;
+  delivered: boolean;
+};
+
+export type WeeklyOrder = {
+  id: string;
+  branchId: string;
+  branchName: string;
+  city: string;
+  day: DayCode;
+  pallets: number;
+  hasReturns: boolean;
+  returnsNote: string;
+  orderNote: string;
+  delivered: boolean;
+};
+
+type ParsedWaLine = {
+  rawLine: string;
+  matchedBranch: Branch | null;
+  branchName: string;
+  city: string;
+  day: DayCode;
+  pallets: number;
+  hasReturns: boolean;
+  returnsNote: string;
+  isNewBranch: boolean;
+};
+
+const BRANCHES_STORAGE_KEY = 'gada_branches_live_v5';
+const ORDERS_STORAGE_KEY = 'gada_weekly_orders_v5';
+
+const DAYS_LIST: DayCode[] = ['א', 'ב', 'ג', 'ד', 'ה'];
+const DAY_ORDER: Record<DayCode, number> = { 'א': 0, 'ב': 1, 'ג': 2, 'ד': 3, 'ה': 4 };
+const DAY_SHORT_LABELS: Record<DayCode, string> = {
+  'א': 'ראשון',
+  'ב': 'שני',
+  'ג': 'שלישי',
+  'ד': 'רביעי',
+  'ה': 'חמישי',
+};
+const DAY_NAMES: Record<DayCode, string> = {
+  'א': 'ראשון - צפון',
+  'ב': 'שני - מרכז',
+  'ג': 'שלישי - דרום עד דימונה/ערד',
+  'ד': 'רביעי - מרכז עמוק',
+  'ה': 'חמישי - צפון + שרון (חזרה לקצרין)',
+};
+
+const CITY_COORDS: Record<string, [number, number]> = {
+  'קצרין': [32.992, 35.691],
+  'בית שאן': [32.497, 35.497],
+  'דלתון': [33.018, 35.487],
+  'חורפיש': [33.016, 35.349],
+  'חיפה': [32.794, 34.989],
+  'חצור הגלילית': [32.981, 35.542],
+  'טבריה': [32.792, 35.531],
+  'טירת כרמל': [32.761, 34.972],
+  'טמרה': [32.853, 35.198],
+  'יקנעם': [32.659, 35.110],
+  'כרמיאל': [32.919, 35.305],
+  'מגדל העמק': [32.671, 35.241],
+  'מירון': [32.982, 35.443],
+  'נהריה': [33.008, 35.098],
+  'נוף הגליל': [32.708, 35.324],
+  'נצרת': [32.702, 35.298],
+  'נשר': [32.771, 35.039],
+  'סכנין': [32.861, 35.297],
+  'עכו': [32.927, 35.082],
+  'עפולה': [32.607, 35.289],
+  'פקיעין': [32.977, 35.334],
+  'קרית אתא': [32.806, 35.106],
+  'קרית ביאליק': [32.833, 35.086],
+  'קרית ים': [32.849, 35.069],
+  'קרית מוצקין': [32.838, 35.077],
+  'קרית שמונה': [33.207, 35.570],
+  'שלומי': [33.073, 35.144],
+  'אור יהודה': [32.029, 34.857],
+  'בני ברק': [32.084, 34.835],
+  'בת ים': [32.017, 34.750],
+  'גבעתיים': [32.072, 34.812],
+  'הוד השרון': [32.150, 34.893],
+  'הרצליה': [32.166, 34.843],
+  'חולון': [32.011, 34.779],
+  'יבנה': [31.878, 34.739],
+  'כפר סבא': [32.175, 34.907],
+  'לוד': [31.951, 34.895],
+  'נס ציונה': [31.929, 34.799],
+  'פתח תקווה': [32.084, 34.888],
+  'ראש העין': [32.095, 34.956],
+  'ראשון לציון': [31.973, 34.792],
+  'רחובות': [31.892, 34.811],
+  'רמלה': [31.929, 34.865],
+  'רמת גן': [32.068, 34.824],
+  'רמת השרון': [32.146, 34.839],
+  'רעננה': [32.184, 34.871],
+  'תל אביב': [32.085, 34.782],
+  'אופקים': [31.314, 34.620],
+  'אשדוד': [31.804, 34.655],
+  'אשקלון': [31.669, 34.574],
+  'באר שבע': [31.253, 34.791],
+  'דימונה': [31.069, 35.033],
+  'חורה': [31.298, 34.936],
+  'ירוחם': [30.988, 34.931],
+  'להבים': [31.372, 34.816],
+  'לקיה': [31.325, 34.861],
+  'מיתר': [31.326, 34.939],
+  'מצפה רמון': [30.610, 34.801],
+  'נתיבות': [31.423, 34.589],
+  'עומר': [31.267, 34.849],
+  'ערד': [31.261, 35.215],
+  'ערערה': [31.161, 35.023],
+  'קרית גת': [31.610, 34.764],
+  'קרית מלאכי': [31.730, 34.746],
+  'רהט': [31.392, 34.754],
+  'שגב שלום': [31.200, 34.836],
+  'שדרות': [31.525, 34.596],
+  'אבו גוש': [31.806, 35.109],
+  'בית שמש': [31.747, 34.988],
+  'גבעון החדשה': [31.849, 35.164],
+  'גבעת זאב': [31.861, 35.170],
+  'הר אדר': [31.827, 35.131],
+  'ירושלים': [31.768, 35.214],
+  'מבשרת ציון': [31.802, 35.151],
+  'מודיעין': [31.898, 35.010],
+  'מעלה אדומים': [31.777, 35.298],
+  'קריית יערים': [31.802, 35.098],
+  'צפת': [32.965, 35.496],
+  'מעלות': [33.016, 35.271],
+  'בנימינה': [32.521, 34.946],
+  'זכרון יעקב': [32.571, 34.952],
+  'חדרה': [32.434, 34.919],
+  'נתניה': [32.321, 34.853],
+  'פרדס חנה': [32.471, 34.968],
+  'קיסריה': [32.519, 34.904],
+  'ראש פינה': [32.969, 35.542],
+};
+
+function toValidDay(val: unknown): DayCode {
+  const s = String(val || '').trim();
+  if (s === 'א' || s === 'ב' || s === 'ג' || s === 'ד' || s === 'ה') return s;
+  return 'א';
+}
+
+function normalizeBranch(raw: Record<string, unknown>, idx: number): Branch {
+  const day = toValidDay(raw.day);
+  return {
+    id: String(raw.id || `b-init-${idx}`),
+    chain: String(raw.chain || 'כללי'),
+    name: String(raw.name || `סניף ${idx + 1}`),
+    city: String(raw.city || ''),
+    address: String(raw.address || ''),
+    phone: String(raw.phone || ''),
+    region: String(raw.region || ''),
+    day,
+    dayLabel: String(raw.dayLabel || DAY_SHORT_LABELS[day]),
+    priority: Number(raw.priority) || 0,
+    opening: String(raw.opening || '08:00'),
+    pallets: Number(raw.pallets) || 0,
+    verified: Boolean(raw.verified),
+    note: String(raw.note || ''),
+    earlyDropoff: Boolean(raw.earlyDropoff),
+    requiresEuroPallet: Boolean(raw.requiresEuroPallet),
+    needsMerchandiser: Boolean(raw.needsMerchandiser),
+    hasReturns: Boolean(raw.hasReturns),
+    returnsNote: String(raw.returnsNote || ''),
+    activeToday: Boolean(raw.activeToday),
+    delivered: Boolean(raw.delivered),
+  };
+}
+
+function loadInitialBranches(): Branch[] {
+  try {
+    const saved = localStorage.getItem(BRANCHES_STORAGE_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed.map((item, i) => normalizeBranch(item as Record<string, unknown>, i));
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  const rawSource = Array.isArray(branchesData) ? branchesData : [];
+  return rawSource.map((item, i) => normalizeBranch(item as Record<string, unknown>, i));
+}
+
+function getCoords(city: string): [number, number] {
+  return CITY_COORDS[(city || '').trim()] || [32.085, 34.782];
+}
+
+function calcRoadKm(cityA: string, cityB: string): number {
+  if (cityA === cityB) return 3;
+  const [lat1, lon1] = getCoords(cityA);
+  const [lat2, lon2] = getCoords(cityB);
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return Math.round(R * c * 1.22);
+}
+
+function inferFixedDayByCity(city: string, allBranches: Branch[]): DayCode {
+  const clean = (city || '').trim();
+  const existingInCity = allBranches.find((b) => (b.city || '').trim() === clean);
+  if (existingInCity) return existingInCity.day;
+
+  if (['צפת', 'מעלות', 'נתניה', 'חדרה', 'בנימינה', 'זכרון יעקב', 'פרדס חנה', 'קיסריה', 'ראש פינה', 'קצרין'].includes(clean)) {
+    return 'ה';
+  }
+  if (['ירושלים', 'מעלה אדומים', 'בית שמש', 'מודיעין', 'מבשרת ציון', 'גבעת זאב', 'אבו גוש', 'הר אדר'].includes(clean)) {
+    return 'ד';
+  }
+  if (['באר שבע', 'דימונה', 'ערד', 'אשדוד', 'אשקלון', 'נתיבות', 'אופקים', 'שדרות', 'קרית גת', 'קרית מלאכי', 'ירוחם', 'רהט', 'להבים', 'מיתר', 'עומר'].includes(clean)) {
+    return 'ג';
+  }
+  if (['תל אביב', 'רמת גן', 'גבעתיים', 'בני ברק', 'חולון', 'בת ים', 'ראשון לציון', 'רחובות', 'נס ציונה', 'פתח תקווה', 'ראש העין', 'כפר סבא', 'רעננה', 'הוד השרון', 'הרצליה', 'רמת השרון', 'לוד', 'רמלה', 'יבנה', 'אור יהודה'].includes(clean)) {
+    return 'ב';
+  }
+  return 'א';
+}
+
+function parseWhatsAppText(rawText: string, allBranches: Branch[], fallbackDay: DayCode): ParsedWaLine[] {
+  const lines = rawText
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  const branchesByLength = [...allBranches].sort((a, b) => b.name.length - a.name.length);
+  const knownCities = Object.keys(CITY_COORDS).sort((a, b) => b.length - a.length);
+
+  const chainAliases: { keyword: string; chainMatch: string }[] = [
+    { keyword: 'רמי לוי', chainMatch: 'רמי לוי' },
+    { keyword: 'זול סטוק', chainMatch: 'זול סטוק' },
+    { keyword: 'מקס סטוק', chainMatch: 'מקס סטוק' },
+    { keyword: 'מקס', chainMatch: 'מקס סטוק' },
+    { keyword: 'הסטוק', chainMatch: 'הסטוק' },
+    { keyword: 'גוד פארם', chainMatch: 'גוד פארם' },
+    { keyword: 'מיקס סטור', chainMatch: 'מיקס סטור' },
+    { keyword: 'בום', chainMatch: 'בום' },
+  ];
+
+  const results: ParsedWaLine[] = [];
+
+  for (const rawLine of lines) {
+    let text = rawLine
+      .replace(/^[\d]+[.)\-:]\s*/, '')
+      .replace(/^[•\-*+✅📦🚛🔹🔸▪️▫️]+\s*/, '')
+      .trim();
+
+    if (text.length < 3) continue;
+    if (/^(בוקר טוב|צהריים טובים|הזמנות|קו חלוקה|רשימה|תודה|להלן)/.test(text)) continue;
+
+    let hasReturns = false;
+    let returnsNote = '';
+    const returnsRegex = /[(+\-\s]*(?:יש\s+)?(?:החזרות|החזרה|לאסוף)(?:[\s:-]*(.+?))?[)]*$/;
+    const retMatch = text.match(returnsRegex);
+    if (retMatch) {
+      hasReturns = true;
+      returnsNote = (retMatch[1] || '').replace(/[()]/g, '').trim();
+      text = text.slice(0, retMatch.index).trim();
+    } else if (/החזרות|החזרה/.test(text)) {
+      hasReturns = true;
+      text = text.replace(/החזרות|החזרה/g, '').trim();
+    }
+
+    let pallets = 1;
+    const explicitPalletMatch = text.match(/(\d{1,2})\s*(?:משטחים|משטח|מש['״׳]?)(?=\s|$|\)|-|\+)/);
+    if (explicitPalletMatch) {
+      pallets = Math.max(1, Number(explicitPalletMatch[1]));
+      text = text.replace(explicitPalletMatch[0], ' ').trim();
+    } else {
+      const trailingNumMatch = text.match(/(?:^|\s|-)(\d{1,2})$/);
+      if (trailingNumMatch) {
+        const num = Number(trailingNumMatch[1]);
+        if (num >= 1 && num <= 20) {
+          pallets = num;
+          text = text.slice(0, trailingNumMatch.index).trim();
+        }
+      }
+    }
+
+    const cleanQuery = text
+      .replace(/[-–—,:]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    if (!cleanQuery) continue;
+
+    let matched: Branch | null =
+      branchesByLength.find(
+        (b) =>
+          b.name === cleanQuery ||
+          cleanQuery.includes(b.name) ||
+          (cleanQuery.length >= 5 && b.name.includes(cleanQuery))
+      ) || null;
+
+    if (!matched) {
+      const foundCity = knownCities.find((c) => cleanQuery.includes(c));
+      const foundChain = chainAliases.find((al) => cleanQuery.includes(al.keyword));
+      if (foundCity && foundChain) {
+        matched =
+          branchesByLength.find(
+            (b) => b.city === foundCity && b.chain.includes(foundChain.chainMatch)
+          ) || null;
+      }
+    }
+
+    const detectedCity = matched?.city || knownCities.find((c) => cleanQuery.includes(c)) || '';
+
+    if (!matched && detectedCity) {
+      const cityBranches = branchesByLength.filter((b) => b.city === detectedCity);
+      if (cityBranches.length === 1) {
+        matched = cityBranches[0];
+      }
+    }
+
+    if (matched) {
+      results.push({
+        rawLine,
+        matchedBranch: matched,
+        branchName: matched.name,
+        city: matched.city,
+        day: matched.day,
+        pallets,
+        hasReturns: hasReturns || matched.hasReturns,
+        returnsNote: returnsNote || matched.returnsNote || '',
+        isNewBranch: false,
+      });
+    } else {
+      const finalCity = detectedCity || 'ללא עיר';
+      const inferredDay = detectedCity ? inferFixedDayByCity(detectedCity, allBranches) : fallbackDay;
+      results.push({
+        rawLine,
+        matchedBranch: null,
+        branchName: cleanQuery,
+        city: finalCity,
+        day: inferredDay,
+        pallets,
+        hasReturns,
+        returnsNote,
+        isNewBranch: true,
+      });
+    }
+  }
+
+  return results;
+}
+
+function parseTimeToMinutes(hhmm: string): number {
+  const [h, m] = (hhmm || '08:00').split(':').map(Number);
+  if (isNaN(h) || isNaN(m)) return 480;
+  return h * 60 + m;
+}
+
+function formatMinutes(totalMins: number): string {
+  const wrapped = ((totalMins % 1440) + 1440) % 1440;
+  const h = Math.floor(wrapped / 60);
+  const m = wrapped % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+function getBranchQuery(b: Branch): string {
+  return b.address && b.address.trim() ? `${b.address}, ${b.city}` : `${b.name} ${b.city}`;
+}
+
+function buildWazeLinkForBranch(b: Branch): string {
+  return `https://waze.com/ul?q=${encodeURIComponent(getBranchQuery(b))}&navigate=yes`;
+}
+
+function buildGoogleMapsLinkForBranch(b: Branch): string {
+  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(getBranchQuery(b))}&travelmode=driving`;
+}
+
+function buildFullGoogleMapsRoute(stops: Branch[]): string {
+  if (stops.length === 0) return 'https://www.google.com/maps';
+  const origin = encodeURIComponent('קצרין');
+  const destination = encodeURIComponent('קצרין');
+  const waypoints = stops
+    .slice(0, 9)
+    .map((b) => encodeURIComponent(getBranchQuery(b)))
+    .join('%7C');
+  return `https://www.google.com/maps/dir/?api=1&origin=${origin}&destination=${destination}&waypoints=${waypoints}&travelmode=driving`;
+}
+
+type SmartRouteResult = {
+  ordered: Branch[];
+  startReason: string;
+  endReason: string;
+  totalKm: number;
+};
+
+function buildSmartRoute(
+  dayBranches: Branch[],
+  day: DayCode,
+  customStartId: string,
+  customEndId: string
+): SmartRouteResult {
+  const candidates = dayBranches.filter(
+    (b) => !(b.city === 'קצרין' && (b.note || '').includes('חזרה') && dayBranches.length > 1)
+  );
+
+  if (candidates.length === 0) {
+    return { ordered: [], startReason: 'אין תחנות פעילות ליום זה', endReason: '', totalKm: 0 };
+  }
+  if (candidates.length === 1) {
+    const only = candidates[0];
+    const km = calcRoadKm('קצרין', only.city) * 2;
+    return {
+      ordered: [only],
+      startReason: only.earlyDropoff
+        ? `${only.name} — מאושרת השארה מוקדמת בלי חתימה`
+        : `${only.name} — תחנה יחידה בקו`,
+      endReason: `חזרה ישירה לקצרין (${calcRoadKm(only.city, 'קצרין')} ק״מ)`,
+      totalKm: km,
+    };
+  }
+
+  let startStop: Branch | undefined = candidates.find((b) => b.id === customStartId);
+  let startReason = '';
+
+  if (startStop) {
+    startReason = `בחירה ידנית שלך: ${startStop.name}`;
+  } else {
+    const earlyDrops = candidates.filter((b) => b.earlyDropoff);
+    const earlyOpenings = candidates.filter((b) => b.opening && b.opening <= '07:30');
+
+    if (earlyDrops.length > 0) {
+      if (day === 'ה') {
+        const tzfatEarly = earlyDrops.find((b) => b.city === 'צפת');
+        startStop =
+          tzfatEarly ||
+          [...earlyDrops].sort((a, b) => calcRoadKm('קצרין', b.city) - calcRoadKm('קצרין', a.city))[0];
+      } else {
+        startStop = [...earlyDrops].sort(
+          (a, b) => calcRoadKm('קצרין', b.city) - calcRoadKm('קצרין', a.city)
+        )[0];
+      }
+      startReason = `${startStop.name} — מאושרת השארה מוקדמת בלי חתימה (פריקה לפני 08:00 בלי להמתין)`;
+    } else if (day === 'ה' && candidates.some((b) => b.city === 'צפת')) {
+      startStop = [...candidates.filter((b) => b.city === 'צפת')].sort((a, b) => a.priority - b.priority)[0];
+      startReason = `${startStop.name} — פתיחת ציר צפון בבוקר לפני הירידה לשרון`;
+    } else if (earlyOpenings.length > 0) {
+      startStop = earlyOpenings[0];
+      startReason = `${startStop.name} — חריג פתיחה מוקדמת (${startStop.opening})`;
+    } else {
+      startStop = [...candidates].sort(
+        (a, b) => calcRoadKm('קצרין', b.city) - calcRoadKm('קצרין', a.city)
+      )[0];
+      startReason = `${startStop.name} — הנקודה הרחוקה ביותר (${calcRoadKm('קצרין', startStop.city)} ק״מ מקצרין) לריצה חלקה בבוקר וחזרה צפונה בלי זיגזג`;
+    }
+  }
+
+  const remainingAfterStart = candidates.filter((b) => b.id !== startStop!.id);
+  let endStop: Branch | undefined = remainingAfterStart.find((b) => b.id === customEndId);
+  let endReason = '';
+
+  if (endStop) {
+    endReason = `בחירה ידנית שלך: ${endStop.name}`;
+  } else {
+    if (day === 'ה' && remainingAfterStart.some((b) => b.city === 'ראש פינה')) {
+      endStop = remainingAfterStart.find((b) => b.city === 'ראש פינה')!;
+      endReason = `${endStop.name} — תחנה אחרונה קבועה על העלייה לגולן (22 ק״מ מקצרין)`;
+    } else {
+      endStop = [...remainingAfterStart].sort(
+        (a, b) => calcRoadKm(a.city, 'קצרין') - calcRoadKm(b.city, 'קצרין')
+      )[0];
+      endReason = `${endStop.name} — הכי קרובה לציר החזרה לקצרין (${calcRoadKm(endStop.city, 'קצרין')} ק״מ מהבית)`;
+    }
+  }
+
+  const middlePool = remainingAfterStart.filter((b) => b.id !== endStop!.id);
+  const ordered: Branch[] = [startStop];
+  const unvisited = [...middlePool];
+
+  while (unvisited.length > 0) {
+    const current = ordered[ordered.length - 1];
+    unvisited.sort((a, b) => {
+      const earlyBonusA = a.earlyDropoff ? -12 : 0;
+      const earlyBonusB = b.earlyDropoff ? -12 : 0;
+      const distA = calcRoadKm(current.city, a.city) + earlyBonusA;
+      const distB = calcRoadKm(current.city, b.city) + earlyBonusB;
+      return distA - distB;
+    });
+    ordered.push(unvisited.shift()!);
+  }
+
+  ordered.push(endStop);
+
+  let totalKm = calcRoadKm('קצרין', ordered[0].city);
+  for (let i = 0; i < ordered.length - 1; i++) {
+    totalKm += calcRoadKm(ordered[i].city, ordered[i + 1].city);
+  }
+  totalKm += calcRoadKm(ordered[ordered.length - 1].city, 'קצרין');
+
+  return { ordered, startReason, endReason, totalKm };
+}
+
+type ErrorBoundaryProps = { children: React.ReactNode };
+type ErrorBoundaryState = { hasError: boolean; errorMsg: string };
+
+class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
+  constructor(props: ErrorBoundaryProps) {
+    super(props);
+    this.state = { hasError: false, errorMsg: '' };
+  }
+  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    return { hasError: true, errorMsg: error?.message || 'שגיאה לא ידועה' };
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div style={{ padding: 20, background: '#fff', margin: 16, borderRadius: 12, direction: 'rtl' }}>
+          <h2 style={{ color: '#dc2626' }}>אופס, קרתה שגיאה בטעינה</h2>
+          <p>{this.state.errorMsg}</p>
+          <button
+            onClick={() => {
+              localStorage.removeItem(BRANCHES_STORAGE_KEY);
+              localStorage.removeItem(ORDERS_STORAGE_KEY);
+              window.location.reload();
+            }}
+            style={{ background: '#d4af37', padding: '10px 16px', border: 'none', borderRadius: 8, fontWeight: 800 }}
+          >
+            אפס זיכרון וטען מחדש
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+function MainApp() {
+  const [branches, setBranches] = useState<Branch[]>(() => loadInitialBranches());
+
+  const [weeklyOrders, setWeeklyOrders] = useState<WeeklyOrder[]>(() => {
+    try {
+      const saved = localStorage.getItem(ORDERS_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+
+  const [tab, setTab] = useState<'weekly' | 'route' | 'branches' | 'backup'>('weekly');
+  const [selectedDay, setSelectedDay] = useState<DayCode>(() => {
+    const today = new Date().getDay();
+    const map: Record<number, DayCode> = { 0: 'א', 1: 'ב', 2: 'ג', 3: 'ד', 4: 'ה' };
+    return map[today] || 'ה';
+  });
+
+  const [waRawText, setWaRawText] = useState('');
+  const [orderBranchInput, setOrderBranchInput] = useState('');
+  const [orderCityInput, setOrderCityInput] = useState('');
+  const [orderPalletsInput, setOrderPalletsInput] = useState<number>(1);
+  const [orderHasReturns, setOrderHasReturns] = useState<boolean>(false);
+  const [orderReturnsNote, setOrderReturnsNote] = useState('');
+  const [orderNoteInput, setOrderNoteInput] = useState('');
+  const [lastAssignedMsg, setLastAssignedMsg] = useState('');
+
+  const [departureTime, setDepartureTime] = useState<string>('04:30');
+  const [onlyActiveToday, setOnlyActiveToday] = useState<boolean>(false);
+  const [customStartId, setCustomStartId] = useState<string>('');
+  const [customEndId, setCustomEndId] = useState<string>('');
+  const [copiedRouteToast, setCopiedRouteToast] = useState<string>('');
+  const [nowClock, setNowClock] = useState<string>(() => {
+    const d = new Date();
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  });
+
+  const [search, setSearch] = useState('');
+  const [dayFilter, setDayFilter] = useState<string>('all');
+  const [chainFilter, setChainFilter] = useState<string>('all');
+  const [specialFilter, setSpecialFilter] = useState<'all' | 'early' | 'euro' | 'merchandiser' | 'returns'>('all');
+  const [editingBranch, setEditingBranch] = useState<Branch | null>(null);
+  const [isAddingNew, setIsAddingNew] = useState<boolean>(false);
+  const [importMsg, setImportMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [pendingImport, setPendingImport] = useState<{ branches: Branch[]; orders: WeeklyOrder[] } | null>(null);
+  const [pasteText, setPasteText] = useState('');
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(BRANCHES_STORAGE_KEY, JSON.stringify(branches));
+    } catch {
+      // ignore
+    }
+  }, [branches]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(ORDERS_STORAGE_KEY, JSON.stringify(weeklyOrders));
+    } catch {
+      // ignore
+    }
+  }, [weeklyOrders]);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const d = new Date();
+      setNowClock(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`);
+    }, 30000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const waParsedPreview = useMemo(() => {
+    if (!waRawText.trim()) return [];
+    return parseWhatsAppText(waRawText, branches, selectedDay);
+  }, [waRawText, branches, selectedDay]);
+
+  function commitWhatsAppOrders() {
+    if (waParsedPreview.length === 0) return;
+
+    const updatedBranches = [...branches];
+    const newOrdersToAdd: WeeklyOrder[] = [];
+
+    waParsedPreview.forEach((item, index) => {
+      let targetBranch = item.matchedBranch;
+
+      if (targetBranch) {
+        const idx = updatedBranches.findIndex((b) => b.id === targetBranch!.id);
+        if (idx >= 0) {
+          updatedBranches[idx] = {
+            ...updatedBranches[idx],
+            activeToday: true,
+            pallets: item.pallets,
+            hasReturns: item.hasReturns ? true : updatedBranches[idx].hasReturns,
+            returnsNote: item.returnsNote || updatedBranches[idx].returnsNote,
+          };
+          targetBranch = updatedBranches[idx];
+        }
+      } else {
+        const created: Branch = {
+          id: `b-wa-${Date.now()}-${index}`,
+          chain: item.branchName.split(' ')[0] || 'כללי',
+          name: item.branchName,
+          city: item.city,
+          address: '',
+          phone: '',
+          region:
+            item.day === 'ג'
+              ? 'דרום'
+              : item.day === 'ד'
+              ? 'מרכז עמוק'
+              : item.day === 'ב'
+              ? 'מרכז'
+              : 'צפון',
+          day: item.day,
+          dayLabel: DAY_SHORT_LABELS[item.day],
+          priority: 0,
+          opening: '08:00',
+          pallets: item.pallets,
+          verified: true,
+          note: '',
+          earlyDropoff: false,
+          requiresEuroPallet: false,
+          needsMerchandiser: false,
+          hasReturns: item.hasReturns,
+          returnsNote: item.returnsNote,
+          activeToday: true,
+          delivered: false,
+        };
+        updatedBranches.unshift(created);
+        targetBranch = created;
+      }
+
+      newOrdersToAdd.push({
+        id: `ord-wa-${Date.now()}-${index}`,
+        branchId: targetBranch.id,
+        branchName: targetBranch.name,
+        city: targetBranch.city,
+        day: item.day,
+        pallets: item.pallets,
+        hasReturns: item.hasReturns,
+        returnsNote: item.returnsNote,
+        orderNote: '',
+        delivered: false,
+      });
+    });
+
+    setBranches(updatedBranches);
+    setWeeklyOrders((prev) => [...newOrdersToAdd, ...prev]);
+    setLastAssignedMsg(
+      `✅ נקלטו ושובצו ${newOrdersToAdd.length} הזמנות מהוואטסאפ אוטומטית לטבלת ראשון–חמישי!`
+    );
+    setWaRawText('');
+  }
+
+  const matchedOrderBranch = useMemo(() => {
+    const bName = orderBranchInput.trim();
+    const bCity = orderCityInput.trim();
+    if (!bName && !bCity) return null;
+
+    const exact = branches.find(
+      (b) => b.name.trim() === bName && (!bCity || b.city.trim() === bCity)
+    );
+    if (exact) return exact;
+
+    if (bName.length >= 2) {
+      return (
+        branches.find(
+          (b) => b.name.includes(bName) && (!bCity || b.city.includes(bCity))
+        ) || null
+      );
+    }
+    return null;
+  }, [orderBranchInput, orderCityInput, branches]);
+
+  function handleOrderBranchChange(val: string) {
+    setOrderBranchInput(val);
+    const exact = branches.find((b) => b.name === val.trim());
+    if (exact) {
+      setOrderCityInput(exact.city);
+      if (exact.hasReturns) {
+        setOrderHasReturns(true);
+        setOrderReturnsNote(exact.returnsNote || '');
+      }
+    }
+  }
+
+  function handleAddIncomingOrder(e: React.FormEvent) {
+    e.preventDefault();
+    const rawBranch = orderBranchInput.trim();
+    const rawCity = (orderCityInput.trim() || matchedOrderBranch?.city || '').trim();
+    if (!rawBranch || !rawCity) return;
+
+    let targetBranch = matchedOrderBranch;
+    let assignedDay: DayCode;
+
+    if (targetBranch) {
+      assignedDay = targetBranch.day;
+      setBranches((prev) =>
+        prev.map((b) =>
+          b.id === targetBranch!.id
+            ? {
+                ...b,
+                activeToday: true,
+                pallets: orderPalletsInput,
+                hasReturns: orderHasReturns ? true : b.hasReturns,
+                returnsNote: orderReturnsNote.trim() || b.returnsNote,
+              }
+            : b
+        )
+      );
+    } else {
+      assignedDay = inferFixedDayByCity(rawCity, branches);
+      const newBranch: Branch = {
+        id: `b-auto-${Date.now()}`,
+        chain: rawBranch.split(' ')[0] || 'כללי',
+        name: rawBranch,
+        city: rawCity,
+        address: '',
+        phone: '',
+        region:
+          assignedDay === 'ג'
+            ? 'דרום'
+            : assignedDay === 'ד'
+            ? 'מרכז עמוק'
+            : assignedDay === 'ב'
+            ? 'מרכז'
+            : 'צפון',
+        day: assignedDay,
+        dayLabel: DAY_SHORT_LABELS[assignedDay],
+        priority: 0,
+        opening: '08:00',
+        pallets: orderPalletsInput,
+        verified: true,
+        note: orderNoteInput.trim(),
+        earlyDropoff: false,
+        requiresEuroPallet: false,
+        needsMerchandiser: false,
+        hasReturns: orderHasReturns,
+        returnsNote: orderReturnsNote.trim(),
+        activeToday: true,
+        delivered: false,
+      };
+      setBranches((prev) => [newBranch, ...prev]);
+      targetBranch = newBranch;
+    }
+
+    const newOrder: WeeklyOrder = {
+      id: `ord-${Date.now()}`,
+      branchId: targetBranch.id,
+      branchName: targetBranch.name,
+      city: targetBranch.city,
+      day: assignedDay,
+      pallets: orderPalletsInput,
+      hasReturns: orderHasReturns,
+      returnsNote: orderReturnsNote.trim() || targetBranch.returnsNote || '',
+      orderNote: orderNoteInput.trim(),
+      delivered: false,
+    };
+
+    setWeeklyOrders((prev) => [newOrder, ...prev]);
+    setLastAssignedMsg(
+      `✅ שובץ אוטומטית ליום ${DAY_SHORT_LABELS[assignedDay]} (${assignedDay}׳): ${targetBranch.name} • ${orderPalletsInput} משטחים`
+    );
+
+    setOrderBranchInput('');
+    setOrderCityInput('');
+    setOrderPalletsInput(1);
+    setOrderHasReturns(false);
+    setOrderReturnsNote('');
+    setOrderNoteInput('');
+  }
+
+  function removeWeeklyOrder(orderId: string, branchId: string) {
+    setWeeklyOrders((prev) => prev.filter((o) => o.id !== orderId));
+    setBranches((prev) =>
+      prev.map((b) => (b.id === branchId ? { ...b, activeToday: false, pallets: 0 } : b))
+    );
+  }
+
+  function toggleOrderDelivered(orderId: string, branchId: string) {
+    setWeeklyOrders((prev) =>
+      prev.map((o) => (o.id === orderId ? { ...o, delivered: !o.delivered } : o))
+    );
+    setBranches((prev) =>
+      prev.map((b) => (b.id === branchId ? { ...b, delivered: !b.delivered } : b))
+    );
+  }
+
+  function handleDayChange(newDay: DayCode) {
+    setSelectedDay(newDay);
+    setCustomStartId('');
+    setCustomEndId('');
+    setCopiedRouteToast('');
+  }
+
+  function updateBranch(updated: Branch) {
+    setBranches((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+  }
+
+  function toggleActiveToday(id: string) {
+    setBranches((prev) =>
+      prev.map((b) => (b.id === id ? { ...b, activeToday: !b.activeToday } : b))
+    );
+  }
+
+  function toggleBranchFlag(
+    id: string,
+    field: 'earlyDropoff' | 'requiresEuroPallet' | 'needsMerchandiser' | 'hasReturns' | 'delivered'
+  ) {
+    setBranches((prev) =>
+      prev.map((b) => (b.id === id ? { ...b, [field]: !b[field] } : b))
+    );
+  }
+
+  function setBranchPallets(id: string, pallets: number) {
+    setBranches((prev) =>
+      prev.map((b) =>
+        b.id === id
+          ? { ...b, pallets: Math.max(0, pallets), activeToday: pallets > 0 ? true : b.activeToday }
+          : b
+      )
+    );
+  }
+
+  function saveEditedBranch(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingBranch) return;
+    const normalized: Branch = {
+      ...editingBranch,
+      dayLabel: DAY_SHORT_LABELS[editingBranch.day] || editingBranch.dayLabel,
+      verified: true,
+    };
+
+    if (isAddingNew) {
+      setBranches((prev) => [normalized, ...prev]);
+    } else {
+      updateBranch(normalized);
+    }
+    setEditingBranch(null);
+    setIsAddingNew(false);
+  }
+
+  function openNewBranchForm() {
+    setIsAddingNew(true);
+    setEditingBranch({
+      id: `b-custom-${Date.now()}`,
+      chain: 'זול סטוק',
+      name: '',
+      city: '',
+      address: '',
+      phone: '',
+      region: 'צפון',
+      day: selectedDay,
+      dayLabel: DAY_SHORT_LABELS[selectedDay],
+      priority: 0,
+      opening: '08:00',
+      pallets: 1,
+      verified: true,
+      note: '',
+      earlyDropoff: false,
+      requiresEuroPallet: false,
+      needsMerchandiser: false,
+      hasReturns: false,
+      returnsNote: '',
+      activeToday: true,
+      delivered: false,
+    });
+  }
+
+  function exportJsonBackup() {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      branches,
+      weeklyOrders,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `gada_backup_${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function parseBackupText(text: string) {
+    try {
+      const data = JSON.parse(text);
+      let rawBranches: unknown;
+      let rawOrders: unknown = [];
+      if (Array.isArray(data)) {
+        rawBranches = data;
+      } else if (data && typeof data === 'object') {
+        rawBranches = (data as Record<string, unknown>).branches;
+        rawOrders = (data as Record<string, unknown>).weeklyOrders ?? [];
+      }
+      if (!Array.isArray(rawBranches) || rawBranches.length === 0) {
+        throw new Error('הקובץ לא מכיל רשימת סניפים תקינה');
+      }
+      const importedBranches = rawBranches.map((item, i) =>
+        normalizeBranch((item || {}) as Record<string, unknown>, i)
+      );
+      const importedOrders: WeeklyOrder[] = (Array.isArray(rawOrders) ? rawOrders : []).map((o, i) => {
+        const r = (o || {}) as Record<string, unknown>;
+        return {
+          id: String(r.id || `ord-imp-${Date.now()}-${i}`),
+          branchId: String(r.branchId || ''),
+          branchName: String(r.branchName || ''),
+          city: String(r.city || ''),
+          day: toValidDay(r.day),
+          pallets: Number(r.pallets) || 0,
+          hasReturns: Boolean(r.hasReturns),
+          returnsNote: String(r.returnsNote || ''),
+          orderNote: String(r.orderNote || ''),
+          delivered: Boolean(r.delivered),
+        };
+      });
+      setPendingImport({ branches: importedBranches, orders: importedOrders });
+      setImportMsg(null);
+    } catch (err) {
+      setPendingImport(null);
+      setImportMsg({
+        ok: false,
+        text: `❌ הגיבוי לא תקין: ${err instanceof Error ? err.message : 'שגיאה'}`,
+      });
+    }
+  }
+
+  function importJsonBackup(e: React.ChangeEvent<HTMLInputElement>) {
+    const input = e.target;
+    const file = input.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => parseBackupText(String(reader.result || ''));
+    reader.onerror = () => setImportMsg({ ok: false, text: '❌ שגיאה בקריאת הקובץ' });
+    reader.readAsText(file);
+    input.value = '';
+  }
+
+  function confirmImport() {
+    if (!pendingImport) return;
+    setBranches(pendingImport.branches);
+    setWeeklyOrders(pendingImport.orders);
+    setImportMsg({
+      ok: true,
+      text: `✅ שוחזרו ${pendingImport.branches.length} סניפים ו-${pendingImport.orders.length} הזמנות`,
+    });
+    setPendingImport(null);
+    setPasteText('');
+  }
+
+  async function copyBackupToClipboard() {
+    const text = JSON.stringify({ exportedAt: new Date().toISOString(), branches, weeklyOrders }, null, 2);
+    try {
+      await navigator.clipboard.writeText(text);
+      setImportMsg({ ok: true, text: '✅ הגיבוי הועתק — הדבק אותו בהודעה לעצמך או בקובץ טקסט' });
+    } catch {
+      setPasteText(text);
+      setImportMsg({ ok: true, text: 'ההעתקה נחסמה — הגיבוי מופיע בתיבה למטה, סמן והעתק ידנית' });
+    }
+  }
+
+  function clearWeeklyOrders() {
+    setWeeklyOrders([]);
+    setBranches((prev) =>
+      prev.map((b) => ({ ...b, activeToday: false, delivered: false, pallets: 0 }))
+    );
+  }
+
+  const dayBranchesAll = useMemo(
+    () => branches.filter((b) => b.day === selectedDay),
+    [branches, selectedDay]
+  );
+
+  const activeDayCount = useMemo(
+    () => dayBranchesAll.filter((b) => b.activeToday).length,
+    [dayBranchesAll]
+  );
+
+  const branchesForRouting = useMemo(() => {
+    if (onlyActiveToday && activeDayCount > 0) {
+      return dayBranchesAll.filter((b) => b.activeToday);
+    }
+    return dayBranchesAll;
+  }, [dayBranchesAll, onlyActiveToday, activeDayCount]);
+
+  const smartRoute = useMemo(
+    () => buildSmartRoute(branchesForRouting, selectedDay, customStartId, customEndId),
+    [branchesForRouting, selectedDay, customStartId, customEndId]
+  );
+
+  const stopsWithEta = useMemo(() => {
+    let currentMins = parseTimeToMinutes(departureTime);
+    let prevCity = 'קצרין';
+    return smartRoute.ordered.map((b) => {
+      const distKm = calcRoadKm(prevCity, b.city);
+      const driveMins = Math.max(8, Math.round((distKm / 68) * 60));
+      currentMins += driveMins;
+      const eta = formatMinutes(currentMins);
+      const openingMins = parseTimeToMinutes(b.opening || '08:00');
+      const arrivesBeforeOpen = currentMins < openingMins;
+      currentMins += 25;
+      prevCity = b.city;
+      return { branch: b, distFromPrevKm: distKm, eta, arrivesBeforeOpen };
+    });
+  }, [smartRoute.ordered, departureTime]);
+
+  const totalPalletsInRoute = smartRoute.ordered.reduce((sum, b) => sum + (b.pallets || 0), 0);
+  const euroStopsInRoute = smartRoute.ordered.filter((b) => b.requiresEuroPallet).length;
+  const returnStopsInRoute = smartRoute.ordered.filter((b) => b.hasReturns).length;
+
+  const whatsAppRouteText = useMemo(() => {
+    if (stopsWithEta.length === 0) return '';
+    const lines: string[] = [
+      `🚛 *קו חלוקה גדא י.קרן בע״מ — ${DAY_NAMES[selectedDay]}*`,
+      `🕒 יציאה מקצרין: *${departureTime}* | 📏 ~${smartRoute.totalKm} ק״מ | 📦 סה״כ: *${totalPalletsInRoute} משטחים*`,
+    ];
+
+    if (euroStopsInRoute > 0) {
+      lines.push(`🚨 *שים לב: ${euroStopsInRoute} תחנות חובת משטח יורו בלבד (80×120)!*`);
+    }
+    if (returnStopsInRoute > 0) {
+      lines.push(`🔄 *איסוף החזרות ב-${returnStopsInRoute} תחנות*`);
+    }
+
+    lines.push('');
+
+    stopsWithEta.forEach(({ branch: b, eta }, idx) => {
+      const palletsLabel = b.pallets > 0 ? ` | *${b.pallets} מש׳*` : '';
+      lines.push(`*${idx + 1}. ${b.name}* (${b.city}) — הגעה ~${eta}${palletsLabel}`);
+
+      const badges: string[] = [];
+      if (b.requiresEuroPallet) badges.push('🚨 *חובה משטח יורו!*');
+      if (b.earlyDropoff) badges.push('🟢 השארה בלי חתימה');
+      if (b.needsMerchandiser) badges.push('👷 צריך סדרן');
+      if (b.hasReturns) {
+        badges.push(`🔄 החזרות לקחת${b.returnsNote ? `: ${b.returnsNote}` : ''}`);
+      }
+      if (badges.length > 0) {
+        lines.push(`   ${badges.join(' • ')}`);
+      }
+      if (b.address) {
+        lines.push(`   📍 ${b.address}`);
+      }
+      if (b.note) {
+        lines.push(`   📝 ${b.note}`);
+      }
+    });
+
+    lines.push('');
+    lines.push('🏁 חזרה לקצרין');
+    return lines.join('\n');
+  }, [
+    stopsWithEta,
+    selectedDay,
+    departureTime,
+    smartRoute.totalKm,
+    totalPalletsInRoute,
+    euroStopsInRoute,
+    returnStopsInRoute,
+  ]);
+
+  async function copyRouteToWhatsApp() {
+    if (!whatsAppRouteText) return;
+    try {
+      await navigator.clipboard.writeText(whatsAppRouteText);
+      setCopiedRouteToast('✅ הקו הועתק! מוכן להדבקה בוואטסאפ לבר או למחסן');
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = whatsAppRouteText;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      setCopiedRouteToast('✅ הקו הועתק! מוכן להדבקה בוואטסאפ לבר או למחסן');
+    }
+    setTimeout(() => setCopiedRouteToast(''), 4000);
+  }
+
+  const filteredBranches = useMemo(() => {
+    return branches
+      .filter((b) => {
+        if (dayFilter !== 'all' && b.day !== dayFilter) return false;
+        if (chainFilter !== 'all' && b.chain !== chainFilter) return false;
+        if (specialFilter === 'early' && !b.earlyDropoff) return false;
+        if (specialFilter === 'euro' && !b.requiresEuroPallet) return false;
+        if (specialFilter === 'merchandiser' && !b.needsMerchandiser) return false;
+        if (specialFilter === 'returns' && !b.hasReturns) return false;
+        const q = search.trim();
+        if (
+          q &&
+          !(
+            b.name +
+            ' ' +
+            b.city +
+            ' ' +
+            b.chain +
+            ' ' +
+            b.address +
+            ' ' +
+            b.note +
+            ' ' +
+            b.returnsNote
+          ).includes(q)
+        ) {
+          return false;
+        }
+        return true;
+      })
+      .sort(
+        (a, b) =>
+          (b.activeToday ? 1 : 0) - (a.activeToday ? 1 : 0) ||
+          (DAY_ORDER[a.day] ?? 9) - (DAY_ORDER[b.day] ?? 9) ||
+          a.priority - b.priority ||
+          (a.city || '').localeCompare(b.city || '', 'he')
+      );
+  }, [branches, search, dayFilter, chainFilter, specialFilter]);
+
+  const chains = useMemo(
+    () =>
+      Array.from(new Set(branches.map((b) => b.chain).filter(Boolean))).sort((a, b) =>
+        a.localeCompare(b, 'he')
+      ),
+    [branches]
+  );
+
+  const euroCount = branches.filter((b) => b.requiresEuroPallet).length;
+  const earlyCount = branches.filter((b) => b.earlyDropoff).length;
+  const merchandiserCount = branches.filter((b) => b.needsMerchandiser).length;
+  const returnsCount = branches.filter((b) => b.hasReturns).length;
+
+  return (
+    <div dir="rtl">
+      <header>
+        <img src="/logo.webp" alt="Gada" onError={(e) => (e.currentTarget.style.display = 'none')} />
+        <div style={{ flex: 1 }}>
+          <h1>גדא י.קרן בע״מ</h1>
+          <p>סוכן חכם לקווי חלוקה • {nowClock}</p>
+        </div>
+        {euroCount > 0 && <span className="badge badge-danger">🚨 {euroCount} יורו</span>}
+      </header>
+
+      <nav>
+        <button className={tab === 'weekly' ? 'active' : ''} onClick={() => setTab('weekly')}>
+          הזמנות א׳–ה׳ ({weeklyOrders.length})
+        </button>
+        <button className={tab === 'route' ? 'active' : ''} onClick={() => setTab('route')}>
+          סוכן מסלול ({smartRoute.ordered.length})
+        </button>
+        <button className={tab === 'branches' ? 'active' : ''} onClick={() => setTab('branches')}>
+          סניפים ({branches.length})
+        </button>
+        <button className={tab === 'backup' ? 'active' : ''} onClick={() => setTab('backup')}>
+          גיבוי
+        </button>
+      </nav>
+
+      <main>
+        {editingBranch && (
+          <div className="card modal-card">
+            <h2>{isAddingNew ? 'הוספת סניף חדש' : `עריכת סניף: ${editingBranch.name}`}</h2>
+            <form onSubmit={saveEditedBranch}>
+              <label>
+                שם הסניף
+                <input
+                  required
+                  value={editingBranch.name}
+                  onChange={(e) => setEditingBranch({ ...editingBranch, name: e.target.value })}
+                  placeholder="לדוגמה: זול סטוק צפת"
+                />
+              </label>
+              <div className="grid-2">
+                <label>
+                  רשת
+                  <input
+                    required
+                    value={editingBranch.chain}
+                    onChange={(e) => setEditingBranch({ ...editingBranch, chain: e.target.value })}
+                  />
+                </label>
+                <label>
+                  עיר
+                  <input
+                    required
+                    value={editingBranch.city}
+                    onChange={(e) => setEditingBranch({ ...editingBranch, city: e.target.value })}
+                  />
+                </label>
+              </div>
+              <label>
+                כתובת מדויקת לפריקה
+                <input
+                  value={editingBranch.address}
+                  onChange={(e) => setEditingBranch({ ...editingBranch, address: e.target.value })}
+                  placeholder="רחוב, מספר, רמפה / שער פריקה"
+                />
+              </label>
+              <div className="grid-2">
+                <label>
+                  טלפון מחסן / סניף
+                  <input
+                    value={editingBranch.phone}
+                    onChange={(e) => setEditingBranch({ ...editingBranch, phone: e.target.value })}
+                    placeholder="050-0000000"
+                  />
+                </label>
+                <label>
+                  שעת פתיחה
+                  <input
+                    type="time"
+                    value={editingBranch.opening || '08:00'}
+                    onChange={(e) => setEditingBranch({ ...editingBranch, opening: e.target.value })}
+                  />
+                </label>
+              </div>
+              <div className="grid-2">
+                <label>
+                  יום חלוקה קבוע
+                  <select
+                    value={editingBranch.day}
+                    onChange={(e) =>
+                      setEditingBranch({ ...editingBranch, day: e.target.value as DayCode })
+                    }
+                  >
+                    <option value="א">ראשון (א׳)</option>
+                    <option value="ב">שני (ב׳)</option>
+                    <option value="ג">שלישי (ג׳)</option>
+                    <option value="ד">רביעי (ד׳)</option>
+                    <option value="ה">חמישי (ה׳)</option>
+                  </select>
+                </label>
+                <label>
+                  האם הסניף צריך סדרן?
+                  <select
+                    value={editingBranch.needsMerchandiser ? 'yes' : 'no'}
+                    onChange={(e) =>
+                      setEditingBranch({
+                        ...editingBranch,
+                        needsMerchandiser: e.target.value === 'yes',
+                      })
+                    }
+                  >
+                    <option value="no">לא — ללא סדרן</option>
+                    <option value="yes">כן — צריך סדרן בסניף</option>
+                  </select>
+                </label>
+              </div>
+
+              <label className="checkbox-row euro-highlight">
+                <input
+                  type="checkbox"
+                  checked={editingBranch.requiresEuroPallet}
+                  onChange={(e) =>
+                    setEditingBranch({ ...editingBranch, requiresEuroPallet: e.target.checked })
+                  }
+                />
+                <span>
+                  <b>🚨 קריטי: חייב משטח יורו בלבד (80×120)</b>
+                  <br />
+                  <small>משטח רגיל לא נכנס במעלית או בדלת! יציג אזהרה אדומה בולטת בהזמנות ובקו</small>
+                </span>
+              </label>
+
+              <label className="checkbox-row early-highlight">
+                <input
+                  type="checkbox"
+                  checked={editingBranch.earlyDropoff}
+                  onChange={(e) =>
+                    setEditingBranch({ ...editingBranch, earlyDropoff: e.target.checked })
+                  }
+                />
+                <span>
+                  <b>🟢 השארה מוקדמת בלי חתימה על תעודת משלוח</b>
+                  <br />
+                  <small>הסוכן ישבץ סניף זה בתחילת הבוקר לפני הפתיחה</small>
+                </span>
+              </label>
+
+              <label className="checkbox-row returns-highlight">
+                <input
+                  type="checkbox"
+                  checked={editingBranch.hasReturns}
+                  onChange={(e) =>
+                    setEditingBranch({ ...editingBranch, hasReturns: e.target.checked })
+                  }
+                />
+                <span>
+                  <b>🔄 יש החזרות לקחת מהסניף</b>
+                  <br />
+                  <small>תזכורת בולטת להעמיס החזרות חזרה למשאית</small>
+                </span>
+              </label>
+
+              {editingBranch.hasReturns && (
+                <label>
+                  פירוט החזרות לקחת
+                  <input
+                    value={editingBranch.returnsNote}
+                    onChange={(e) =>
+                      setEditingBranch({ ...editingBranch, returnsNote: e.target.value })
+                    }
+                    placeholder="לדוגמה: 3 קרטונים פגומים + משטח ריק"
+                  />
+                </label>
+              )}
+
+              <label>
+                הערות פריקה / שער / איש קשר
+                <input
+                  value={editingBranch.note}
+                  onChange={(e) => setEditingBranch({ ...editingBranch, note: e.target.value })}
+                  placeholder="לדוגמה: לפרוק ברמפה אחורית"
+                />
+              </label>
+
+              <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+                <button type="submit" className="btn btn-gold" style={{ flex: 1 }}>
+                  שמור בזיכרון ✔
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    setEditingBranch(null);
+                    setIsAddingNew(false);
+                  }}
+                >
+                  ביטול
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+
+        {tab === 'weekly' && (
+          <div>
+            <div className="card wa-box">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <h2>📲 הדבקה מהירה מהוואטסאפ</h2>
+                {waRawText && (
+                  <button type="button" className="btn btn-xs" onClick={() => setWaRawText('')}>
+                    נקה תיבה
+                  </button>
+                )}
+              </div>
+              <p style={{ fontSize: 13, color: '#334155', margin: '0 0 8px' }}>
+                העתק הודעה שלמה מהוואטסאפ והדבק כאן — המערכת תזהה לבד כל סניף, עיר, משטחים והחזרות
+                ותשבץ לטבלה:
+              </p>
+              <textarea
+                className="wa-textarea"
+                rows={4}
+                value={waRawText}
+                onChange={(e) => setWaRawText(e.target.value)}
+                placeholder={`לדוגמה (הדבק כאן):\nזול סטוק צפת 2 משטחים\nמקס סטוק עפולה - 3 מש׳ + החזרות\nבום באר שבע קניון הנגב 4\nזול סטוק מעלות (החזרות: 2 קרטונים)`}
+              />
+
+              {waParsedPreview.length > 0 && (
+                <div className="wa-preview-list">
+                  <div style={{ fontWeight: 800, fontSize: 13, marginBottom: 6, color: '#0a1a3a' }}>
+                    זוהו {waParsedPreview.length} הזמנות מוכנות לשיבוץ:
+                  </div>
+                  {waParsedPreview.map((item, i) => (
+                    <div
+                      key={i}
+                      className={`wa-preview-row ${
+                        item.matchedBranch?.requiresEuroPallet ? 'card-euro-border' : ''
+                      }`}
+                    >
+                      <div style={{ flex: 1 }}>
+                        <b>{item.branchName}</b> ({item.city}) •{' '}
+                        <span className="badge">יום {DAY_SHORT_LABELS[item.day]}</span> •{' '}
+                        <b>{item.pallets} מש׳</b>
+                        {item.isNewBranch && (
+                          <span className="tag tag-start" style={{ marginRight: 6 }}>
+                            סניף חדש
+                          </span>
+                        )}
+                        {item.matchedBranch?.requiresEuroPallet && (
+                          <div className="euro-critical-mini" style={{ marginTop: 4 }}>
+                            🚨 חובה משטח יורו בלבד! (80×120)
+                          </div>
+                        )}
+                        {item.hasReturns && (
+                          <span className="tag tag-returns" style={{ marginRight: 6 }}>
+                            🔄 החזרות {item.returnsNote ? `(${item.returnsNote})` : ''}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    className="btn btn-done"
+                    style={{ width: '100%', marginTop: 8, fontSize: 14 }}
+                    onClick={commitWhatsAppOrders}
+                  >
+                    ✔ שבץ את כל {waParsedPreview.length} ההזמנות לטבלה
+                  </button>
+                </div>
+              )}
+
+              {lastAssignedMsg && <div className="assigned-toast">{lastAssignedMsg}</div>}
+            </div>
+
+            <div className="card">
+              <h2>הוספת הזמנה בודדת</h2>
+              <form onSubmit={handleAddIncomingOrder}>
+                <div className="grid-2">
+                  <label>
+                    שם סניף
+                    <input
+                      required
+                      list="gada-branches-datalist"
+                      value={orderBranchInput}
+                      onChange={(e) => handleOrderBranchChange(e.target.value)}
+                      placeholder="הקלד או בחר סניף..."
+                    />
+                    <datalist id="gada-branches-datalist">
+                      {branches.map((b) => (
+                        <option key={b.id} value={b.name}>
+                          {b.city} • יום {b.dayLabel}
+                        </option>
+                      ))}
+                    </datalist>
+                  </label>
+                  <label>
+                    עיר
+                    <input
+                      required
+                      value={orderCityInput}
+                      onChange={(e) => setOrderCityInput(e.target.value)}
+                      placeholder="עיר (מתמלא אוטומטית)"
+                    />
+                  </label>
+                </div>
+
+                {matchedOrderBranch && (
+                  <div className="live-match-box">
+                    <div>
+                      📌 זוהה במאגר: <b>{matchedOrderBranch.name}</b> — ישובץ קבוע ליום{' '}
+                      <b>{matchedOrderBranch.dayLabel} ({matchedOrderBranch.day}׳)</b>
+                    </div>
+                    <div className="tag-row">
+                      {matchedOrderBranch.requiresEuroPallet && (
+                        <span className="euro-critical-banner">
+                          🚨 חובה משטח יורו בלבד (80×120) — לא נכנס בדלת/מעלית אחרת!
+                        </span>
+                      )}
+                      {matchedOrderBranch.needsMerchandiser ? (
+                        <span className="tag tag-merch">👷 צריך סדרן</span>
+                      ) : (
+                        <span className="tag tag-neutral">ללא סדרן</span>
+                      )}
+                      {matchedOrderBranch.earlyDropoff && (
+                        <span className="tag tag-early">🟢 השארה בלי חתימה</span>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {!matchedOrderBranch && orderCityInput.trim().length >= 2 && (
+                  <div className="live-match-box">
+                    🆕 סניף חדש — ישובץ אוטומטית ליום{' '}
+                    <b>{DAY_SHORT_LABELS[inferFixedDayByCity(orderCityInput, branches)]}</b> ויישמר
+                    בזיכרון
+                  </div>
+                )}
+
+                <div className="grid-2">
+                  <label>
+                    כמות משטחים
+                    <input
+                      type="number"
+                      min={1}
+                      max={20}
+                      value={orderPalletsInput}
+                      onChange={(e) => setOrderPalletsInput(Number(e.target.value))}
+                    />
+                  </label>
+                  <label>
+                    הערה להזמנה (אופציונלי)
+                    <input
+                      value={orderNoteInput}
+                      onChange={(e) => setOrderNoteInput(e.target.value)}
+                      placeholder="לדוגמה: 2 משטחי מבצע"
+                    />
+                  </label>
+                </div>
+
+                <label className="checkbox-row returns-highlight">
+                  <input
+                    type="checkbox"
+                    checked={orderHasReturns}
+                    onChange={(e) => setOrderHasReturns(e.target.checked)}
+                  />
+                  <span>
+                    <b>🔄 יש החזרות לקחת מסניף זה</b>
+                  </span>
+                </label>
+
+                {orderHasReturns && (
+                  <input
+                    value={orderReturnsNote}
+                    onChange={(e) => setOrderReturnsNote(e.target.value)}
+                    placeholder="מה צריך לאסוף בהחזרה? (כמות קרטונים / תעודת החזרה)"
+                  />
+                )}
+
+                <button type="submit" className="btn btn-gold" style={{ width: '100%', marginTop: 8 }}>
+                  + שבץ הזמנה ליום הקבוע
+                </button>
+              </form>
+            </div>
+
+            <div className="card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <h2>טבלת קווי חלוקה שבועית (ראשון – חמישי)</h2>
+                {weeklyOrders.length > 0 && (
+                  <button type="button" className="btn btn-sm" onClick={clearWeeklyOrders}>
+                    נקה הזמנות שבוע
+                  </button>
+                )}
+              </div>
+
+              <div className="week-table-wrap">
+                <table className="week-table">
+                  <thead>
+                    <tr>
+                      {DAYS_LIST.map((d) => {
+                        const dayOrders = weeklyOrders.filter((o) => o.day === d);
+                        const dayPallets = dayOrders.reduce((s, o) => s + o.pallets, 0);
+                        return (
+                          <th key={d}>
+                            <div>יום {DAY_SHORT_LABELS[d]} ({d}׳)</div>
+                            <small style={{ color: '#e2e8f0', fontWeight: 600 }}>
+                              {dayOrders.length} הזמנות • {dayPallets} משטחים
+                            </small>
+                            <div style={{ marginTop: 4 }}>
+                              <button
+                                type="button"
+                                className="btn btn-gold btn-xs"
+                                onClick={() => {
+                                  handleDayChange(d);
+                                  setOnlyActiveToday(dayOrders.length > 0);
+                                  setTab('route');
+                                }}
+                              >
+                                סדר מסלול ➔
+                              </button>
+                            </div>
+                          </th>
+                        );
+                      })}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      {DAYS_LIST.map((d) => {
+                        const dayOrders = weeklyOrders.filter((o) => o.day === d);
+                        return (
+                          <td key={d} className="week-day-col">
+                            {dayOrders.length === 0 ? (
+                              <div className="empty-day-cell">אין הזמנות משובצות</div>
+                            ) : (
+                              dayOrders.map((ord) => {
+                                const branchInfo = branches.find((b) => b.id === ord.branchId);
+                                const isEuro = Boolean(branchInfo?.requiresEuroPallet);
+                                const isMerch = Boolean(branchInfo?.needsMerchandiser);
+                                const isEarly = Boolean(branchInfo?.earlyDropoff);
+                                const hasRet = ord.hasReturns || Boolean(branchInfo?.hasReturns);
+
+                                return (
+                                  <div
+                                    key={ord.id}
+                                    className={`week-order-card ${isEuro ? 'card-euro-border' : ''} ${
+                                      ord.delivered ? 'stop-done' : ''
+                                    }`}
+                                  >
+                                    <div className="week-order-title">
+                                      <b>{ord.branchName}</b>
+                                      <span className="pallet-pill">{ord.pallets} מש׳</span>
+                                    </div>
+                                    <div className="week-order-city">{ord.city}</div>
+
+                                    {isEuro && (
+                                      <div className="euro-critical-mini">
+                                        🚨 חובה משטח יורו! (מעלית/דלת)
+                                      </div>
+                                    )}
+
+                                    <div className="tag-row">
+                                      <span className={`tag ${isMerch ? 'tag-merch' : 'tag-neutral'}`}>
+                                        {isMerch ? '👷 סדרן: כן' : 'סדרן: לא'}
+                                      </span>
+                                      {hasRet && (
+                                        <span className="tag tag-returns">🔄 יש החזרות</span>
+                                      )}
+                                      {isEarly && (
+                                        <span className="tag tag-early">🟢 בלי חתימה</span>
+                                      )}
+                                    </div>
+
+                                    {ord.returnsNote && (
+                                      <div className="mini-note">🔄 {ord.returnsNote}</div>
+                                    )}
+                                    {ord.orderNote && (
+                                      <div className="mini-note">📝 {ord.orderNote}</div>
+                                    )}
+
+                                    <div className="week-order-actions">
+                                      <button
+                                        type="button"
+                                        className={`btn btn-xs ${ord.delivered ? 'btn-done' : ''}`}
+                                        onClick={() => toggleOrderDelivered(ord.id, ord.branchId)}
+                                      >
+                                        {ord.delivered ? '✔ נפרק' : 'סמן נפרק'}
+                                      </button>
+                                      {branchInfo && (
+                                        <button
+                                          type="button"
+                                          className="btn btn-xs"
+                                          onClick={() => {
+                                            setIsAddingNew(false);
+                                            setEditingBranch(branchInfo);
+                                          }}
+                                        >
+                                          ✏️
+                                        </button>
+                                      )}
+                                      <button
+                                        type="button"
+                                        className="btn btn-xs btn-del"
+                                        onClick={() => removeWeeklyOrder(ord.id, ord.branchId)}
+                                      >
+                                        ✕
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })
+                            )}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {tab === 'route' && (
+          <div>
+            <div className="card">
+              <h2>סוכן חכם - תכנון קו מקצרין</h2>
+              <div className="grid-2">
+                <label>
+                  יום חלוקה
+                  <select
+                    value={selectedDay}
+                    onChange={(e) => handleDayChange(e.target.value as DayCode)}
+                  >
+                    <option value="א">ראשון - צפון</option>
+                    <option value="ב">שני - מרכז</option>
+                    <option value="ג">שלישי - דרום</option>
+                    <option value="ד">רביעי - מרכז עמוק</option>
+                    <option value="ה">חמישי - צפון + שרון</option>
+                  </select>
+                </label>
+                <label>
+                  שעת יציאה מקצרין
+                  <input
+                    type="time"
+                    value={departureTime}
+                    onChange={(e) => setDepartureTime(e.target.value)}
+                  />
+                </label>
+              </div>
+
+              <div className="filter-pills">
+                <button
+                  type="button"
+                  className={!onlyActiveToday ? 'pill active' : 'pill'}
+                  onClick={() => setOnlyActiveToday(false)}
+                >
+                  כל סניפי היום ({dayBranchesAll.length})
+                </button>
+                <button
+                  type="button"
+                  className={onlyActiveToday ? 'pill active' : 'pill'}
+                  onClick={() => setOnlyActiveToday(true)}
+                >
+                  רק הזמנות משובצות ({activeDayCount})
+                </button>
+              </div>
+
+              <div className="grid-2" style={{ marginTop: 8 }}>
+                <label>
+                  נקודת התחלה
+                  <select value={customStartId} onChange={(e) => setCustomStartId(e.target.value)}>
+                    <option value="">🤖 בחירה חכמה אוטומטית</option>
+                    {branchesForRouting.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name} {b.earlyDropoff ? '(השארה בלי חתימה)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  נקודת סיום לפני חזרה לקצרין
+                  <select value={customEndId} onChange={(e) => setCustomEndId(e.target.value)}>
+                    <option value="">🤖 בחירה חכמה אוטומטית</option>
+                    {branchesForRouting.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <div className="agent-box">
+                <div className="agent-title">🧠 המלצת הסוכן החכם לקו זה:</div>
+                <div>
+                  <b>התחלה:</b> {smartRoute.startReason}
+                </div>
+                <div>
+                  <b>סיום:</b> {smartRoute.endReason}
+                </div>
+                <div className="agent-stats">
+                  <span>📏 ~{smartRoute.totalKm} ק״מ</span>
+                  <span>📦 {totalPalletsInRoute} משטחים</span>
+                  {euroStopsInRoute > 0 && (
+                    <span style={{ color: '#b91c1c' }}>🚨 {euroStopsInRoute} חובת יורו</span>
+                  )}
+                  {returnStopsInRoute > 0 && (
+                    <span style={{ color: '#6d28d9' }}>🔄 {returnStopsInRoute} החזרות</span>
+                  )}
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+                <a
+                  className="btn btn-gold"
+                  href={buildFullGoogleMapsRoute(smartRoute.ordered)}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  🗺️ מסלול מלא ב-Maps
+                </a>
+                {stopsWithEta.length > 0 && (
+                  <>
+                    <button type="button" className="btn btn-done" onClick={copyRouteToWhatsApp}>
+                      📋 העתק קו לוואטסאפ
+                    </button>
+                    <a
+                      className="btn"
+                      href={`https://wa.me/?text=${encodeURIComponent(whatsAppRouteText)}`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      📲 שלח ישירות לוואטסאפ
+                    </a>
+                  </>
+                )}
+              </div>
+
+              {copiedRouteToast && <div className="assigned-toast">{copiedRouteToast}</div>}
+            </div>
+
+            <div className="card">
+              <h2>
+                סדר תחנות מומלץ ({stopsWithEta.length}) • {DAY_NAMES[selectedDay]}
+              </h2>
+              {stopsWithEta.map(({ branch: b, distFromPrevKm, eta, arrivesBeforeOpen }, idx) => (
+                <div
+                  key={b.id}
+                  className={`stop-card ${b.delivered ? 'stop-done' : ''} ${
+                    b.requiresEuroPallet
+                      ? 'stop-euro-critical'
+                      : b.earlyDropoff
+                      ? 'stop-early'
+                      : ''
+                  }`}
+                >
+                  <div className="stop-header">
+                    <div>
+                      <span className="stop-num">{idx + 1}</span>
+                      <b>{b.name}</b>
+                      {idx === 0 && <span className="tag tag-start">התחלה</span>}
+                      {idx === stopsWithEta.length - 1 && stopsWithEta.length > 1 && (
+                        <span className="tag tag-end">סיום לפני קצרין</span>
+                      )}
+                    </div>
+                    <span className="eta-badge">הגעה ~{eta}</span>
+                  </div>
+
+                  {b.requiresEuroPallet && (
+                    <div className="euro-critical-banner">
+                      🚨 קריטי: חובה משטח יורו בלבד (80×120) — משטח רגיל לא נכנס במעלית / בדלת!
+                    </div>
+                  )}
+
+                  <div className="stop-meta">
+                    {b.city}
+                    {b.address ? ` • ${b.address}` : ' • (חסרה כתובת מדויקת)'}
+                    {b.phone ? ` • טל׳ ${b.phone}` : ''}
+                    {` • +${distFromPrevKm} ק״מ`}
+                    {b.pallets > 0 ? ` • 📦 ${b.pallets} משטחים` : ''}
+                  </div>
+
+                  <div className="tag-row" style={{ marginTop: 6 }}>
+                    <span className={`tag ${b.needsMerchandiser ? 'tag-merch' : 'tag-neutral'}`}>
+                      {b.needsMerchandiser ? '👷 סדרן: כן (נדרש סדרן)' : 'סדרן: לא'}
+                    </span>
+                    <span className={`tag ${b.hasReturns ? 'tag-returns' : 'tag-neutral'}`}>
+                      {b.hasReturns ? '🔄 יש החזרות לקחת' : 'אין החזרות'}
+                    </span>
+                  </div>
+
+                  {b.hasReturns && b.returnsNote && (
+                    <div className="returns-box">
+                      🔄 <b>פירוט החזרות:</b> {b.returnsNote}
+                    </div>
+                  )}
+
+                  <div className="stop-status-row">
+                    {b.earlyDropoff ? (
+                      <span className="status-ok">
+                        🟢 השארה מוקדמת בלי חתימה — מותר לפרוק בכל שעה
+                      </span>
+                    ) : arrivesBeforeOpen ? (
+                      <span className="status-warn">
+                        🟡 הגעה משוערת {eta} לפני פתיחה ({b.opening}) — נדרשת חתימה
+                      </span>
+                    ) : (
+                      <span className="status-open">
+                        🟢 הסניף פתוח בהגעה (נפתח ב-{b.opening})
+                      </span>
+                    )}
+                  </div>
+
+                  {b.note && <div className="stop-note">📝 {b.note}</div>}
+
+                  <div className="stop-actions">
+                    <a
+                      className="btn btn-gold btn-sm"
+                      href={buildWazeLinkForBranch(b)}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Waze
+                    </a>
+                    <a
+                      className="btn btn-sm"
+                      href={buildGoogleMapsLinkForBranch(b)}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Maps
+                    </a>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${b.hasReturns ? 'btn-returns' : ''}`}
+                      onClick={() => toggleBranchFlag(b.id, 'hasReturns')}
+                    >
+                      {b.hasReturns ? '🔄 החזרות: כן' : '+ החזרות'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => {
+                        setIsAddingNew(false);
+                        setEditingBranch(b);
+                      }}
+                    >
+                      ✏️ ערוך
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${b.delivered ? 'btn-done' : ''}`}
+                      onClick={() => toggleBranchFlag(b.id, 'delivered')}
+                    >
+                      {b.delivered ? '✔ נפרק' : 'נפרק'}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {tab === 'branches' && (
+          <div className="card">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h2>מאגר סניפים ({branches.length})</h2>
+              <button type="button" className="btn btn-gold btn-sm" onClick={openNewBranchForm}>
+                + סניף חדש
+              </button>
+            </div>
+
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="חפש סניף, עיר, רשת, כתובת או הערה..."
+            />
+
+            <div className="grid-2">
+              <select value={dayFilter} onChange={(e) => setDayFilter(e.target.value)}>
+                <option value="all">כל הימים</option>
+                <option value="א">ראשון - צפון</option>
+                <option value="ב">שני - מרכז</option>
+                <option value="ג">שלישי - דרום</option>
+                <option value="ד">רביעי - מרכז עמוק</option>
+                <option value="ה">חמישי - צפון + שרון</option>
+              </select>
+              <select value={chainFilter} onChange={(e) => setChainFilter(e.target.value)}>
+                <option value="all">כל הרשתות</option>
+                {chains.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="filter-pills" style={{ flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className={specialFilter === 'all' ? 'pill active' : 'pill'}
+                onClick={() => setSpecialFilter('all')}
+              >
+                הכל ({branches.length})
+              </button>
+              <button
+                type="button"
+                className={specialFilter === 'euro' ? 'pill active' : 'pill'}
+                onClick={() => setSpecialFilter('euro')}
+              >
+                🚨 חובה יורו ({euroCount})
+              </button>
+              <button
+                type="button"
+                className={specialFilter === 'early' ? 'pill active' : 'pill'}
+                onClick={() => setSpecialFilter('early')}
+              >
+                🟢 בלי חתימה ({earlyCount})
+              </button>
+              <button
+                type="button"
+                className={specialFilter === 'merchandiser' ? 'pill active' : 'pill'}
+                onClick={() => setSpecialFilter('merchandiser')}
+              >
+                👷 צריך סדרן ({merchandiserCount})
+              </button>
+              <button
+                type="button"
+                className={specialFilter === 'returns' ? 'pill active' : 'pill'}
+                onClick={() => setSpecialFilter('returns')}
+              >
+                🔄 החזרות ({returnsCount})
+              </button>
+            </div>
+
+            <p style={{ fontSize: 13, color: '#475569' }}>
+              מציג {filteredBranches.length} סניפים • כל לחיצה נשמרת אוטומטית בזיכרון
+            </p>
+
+            {filteredBranches.map((b) => (
+              <div
+                key={b.id}
+                className={`branch-item ${b.requiresEuroPallet ? 'branch-euro-item' : ''} ${
+                  b.activeToday ? 'branch-active' : ''
+                }`}
+              >
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                    <b>{b.name}</b>
+                    <span className="badge">יום {b.dayLabel}</span>
+                  </div>
+
+                  {b.requiresEuroPallet && (
+                    <div className="euro-critical-banner">
+                      🚨 קריטי: חייב משטח יורו בלבד (80×120) — מעלית / דלת צרה!
+                    </div>
+                  )}
+
+                  <small>
+                    פתיחה {b.opening}
+                    {b.address ? ` • ${b.address}` : ' • חסרה כתובת'}
+                    {b.phone ? ` • ${b.phone}` : ''}
+                  </small>
+
+                  <div className="tag-row" style={{ marginTop: 4 }}>
+                    <span className={`tag ${b.needsMerchandiser ? 'tag-merch' : 'tag-neutral'}`}>
+                      {b.needsMerchandiser ? '👷 סדרן: כן' : 'סדרן: לא'}
+                    </span>
+                    {b.earlyDropoff && <span className="tag tag-early">🟢 בלי חתימה</span>}
+                    {b.hasReturns && <span className="tag tag-returns">🔄 יש החזרות</span>}
+                  </div>
+
+                  {b.note && (
+                    <div>
+                      <small style={{ color: '#0f172a' }}>📝 {b.note}</small>
+                    </div>
+                  )}
+
+                  <div className="branch-controls">
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${b.requiresEuroPallet ? 'btn-danger' : ''}`}
+                      onClick={() => toggleBranchFlag(b.id, 'requiresEuroPallet')}
+                    >
+                      {b.requiresEuroPallet ? '🚨 חובה יורו!' : 'משטח רגיל'}
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${b.needsMerchandiser ? 'btn-merch' : ''}`}
+                      onClick={() => toggleBranchFlag(b.id, 'needsMerchandiser')}
+                    >
+                      {b.needsMerchandiser ? '👷 סדרן: כן' : 'סדרן: לא'}
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${b.hasReturns ? 'btn-returns' : ''}`}
+                      onClick={() => toggleBranchFlag(b.id, 'hasReturns')}
+                    >
+                      {b.hasReturns ? '🔄 החזרות: כן' : 'החזרות: לא'}
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${b.earlyDropoff ? 'btn-done' : ''}`}
+                      onClick={() => toggleBranchFlag(b.id, 'earlyDropoff')}
+                    >
+                      {b.earlyDropoff ? '🟢 בלי חתימה' : 'חתימה רגילה'}
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${b.activeToday ? 'btn-gold' : ''}`}
+                      onClick={() => toggleActiveToday(b.id)}
+                    >
+                      {b.activeToday ? '✔ בקו' : '+ לקו'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => {
+                        setIsAddingNew(false);
+                        setEditingBranch(b);
+                      }}
+                    >
+                      ✏️ ערוך
+                    </button>
+                    <span className="pallet-control">
+                      משטחים:
+                      <input
+                        type="number"
+                        min={0}
+                        max={20}
+                        value={b.pallets}
+                        onChange={(e) => setBranchPallets(b.id, Number(e.target.value))}
+                      />
+                    </span>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {tab === 'backup' && (
+          <div className="card">
+            <h2>זיכרון חי וגיבוי נתונים</h2>
+            <p>
+              כל ההגדרות שאתה מעדכן בסניפים (חובת משטח יורו, סדרן כן/לא, החזרות, השארה מוקדמת בלי
+              חתימה, כתובות וטלפונים) וכל ההזמנות בטבלת ראשון–חמישי נשמרים אוטומטית בזיכרון המכשיר.
+            </p>
+            <ul>
+              <li>
+                סניפים במאגר: <b>{branches.length}</b>
+              </li>
+              <li>
+                סניפים שחייבים משטח יורו: <b>{euroCount}</b>
+              </li>
+              <li>
+                סניפים שצריכים סדרן: <b>{merchandiserCount}</b>
+              </li>
+              <li>
+                סניפים עם השארה מוקדמת בלי חתימה: <b>{earlyCount}</b>
+              </li>
+              <li>
+                סניפים עם החזרות פעילות: <b>{returnsCount}</b>
+              </li>
+            </ul>
+            <button type="button" className="btn btn-gold" onClick={exportJsonBackup}>
+              ⬇️ הורד גיבוי JSON מלא
+            </button>
+
+            <button type="button" className="btn" style={{ marginInlineStart: 8 }} onClick={copyBackupToClipboard}>
+              📋 העתק גיבוי ללוח
+            </button>
+
+            <hr style={{ margin: '16px 0', border: 0, borderTop: '1px solid #e2e8f0' }} />
+            <h3 style={{ margin: '0 0 6px' }}>♻️ שחזור מגיבוי</h3>
+            <p style={{ fontSize: 13, color: '#475569', margin: '0 0 8px' }}>
+              בחר קובץ גיבוי, או הדבק את טקסט הגיבוי בתיבה. הסניפים וההזמנות הנוכחיים יוחלפו.
+            </p>
+            <label className="btn btn-done" style={{ cursor: 'pointer' }}>
+              ⬆️ ייבא / שחזר גיבוי JSON
+              <input type="file" accept="application/json,.json" onChange={importJsonBackup} style={{ display: 'none' }} />
+            </label>
+            <textarea
+              id="backup-paste"
+              rows={3}
+              style={{ marginTop: 10 }}
+              value={pasteText}
+              onChange={(e) => setPasteText(e.target.value)}
+              placeholder="או הדבק כאן טקסט גיבוי JSON"
+            />
+            {pasteText.trim() && !pendingImport && (
+              <button type="button" className="btn btn-sm" style={{ marginTop: 6 }} onClick={() => parseBackupText(pasteText)}>
+                בדוק את הגיבוי
+              </button>
+            )}
+            {pendingImport && (
+              <div className="live-match-box">
+                <div>
+                  לשחזר <b>{pendingImport.branches.length}</b> סניפים ו-<b>{pendingImport.orders.length}</b> הזמנות? הנתונים הנוכחיים יוחלפו.
+                </div>
+                <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+                  <button type="button" className="btn btn-done btn-sm" onClick={confirmImport}>כן, שחזר</button>
+                  <button type="button" className="btn btn-sm" onClick={() => setPendingImport(null)}>ביטול</button>
+                </div>
+              </div>
+            )}
+            {importMsg && (
+              <div className="assigned-toast" style={importMsg.ok ? undefined : { background: '#fee2e2', color: '#991b1b', borderColor: '#fca5a5' }}>
+                {importMsg.text}
+              </div>
+            )}
+          </div>
+        )}
+
+        <footer>כל הזכויות שמורות לסטס זולין</footer>
+      </main>
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <MainApp />
+    </ErrorBoundary>
+  );
+}

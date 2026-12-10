@@ -2411,7 +2411,7 @@ function MainApp() {
                     <button key={b.id} type="button" className="qa-item" onClick={() => pickOrderBranch(b)}>
                       <b>{b.name}</b>
                       <span>{b.city}{b.address ? ` • ${b.address}` : ''}</span>
-                      <em>{DAY_SHORT_LABELS[b.day]}</em>
+                      <em>{DAY_SHORT_LABELS[orderDayFor(b)]}</em>
                     </button>
                   ))}
                   {orderResults.length > 60 && <div className="qa-count">מוצגים 60 — הקלד עיר לצמצום</div>}
@@ -2419,7 +2419,7 @@ function MainApp() {
               )}
               {matchedOrderBranch ? (
                 <div className="qa-hint">
-                  ישובץ ליום <b>{DAY_SHORT_LABELS[matchedOrderBranch.day]}</b> • {ZONES.find((z) => z.id === zoneOfBranch(matchedOrderBranch))?.label}
+                  ישובץ ליום <b>{DAY_SHORT_LABELS[orderDayFor(matchedOrderBranch)]}</b> • {ZONES.find((z) => z.id === zoneOfBranch(matchedOrderBranch))?.label}
                 </div>
               ) : (
                 orderBranchInput.trim().length > 1 && (
@@ -3139,8 +3139,13 @@ function MainApp() {
                           <span className="drv-body">
                             <b>{st.branch.name}</b>
                             <small>
-                              {st.eta} • {st.branch.address ? `${st.branch.address}, ` : ''}
-                              {st.branch.city} • {st.pallets} משטחים
+                              {st.eta} •{' '}
+                              {st.branch.address
+                                ? st.branch.address.includes(st.branch.city)
+                                  ? st.branch.address
+                                  : `${st.branch.address}, ${st.branch.city}`
+                                : st.branch.city}{' '}
+                              • {st.pallets} משטחים
                               {st.branch.requiresEuroPallet ? ' • 🚨 יורו' : ''}
                               {st.hasReturns ? ' • 🔄 החזרות' : ''}
                             </small>
@@ -3205,7 +3210,7 @@ function MainApp() {
                           .filter((st) => st.status !== 'done')
                           .map((st) => (
                             <div key={st.branch.id} className={`rep-line rep-${st.status}`}>
-                              <b>{st.branch.name}</b>, {st.branch.city}
+                              <span><b>{st.branch.name}</b>, {st.branch.city}</span>
                               <small>
                                 {st.status === 'failed' ? `לא סופק${st.failReason ? `: ${st.failReason}` : ''}` : 'עוד לא סומן'}
                               </small>

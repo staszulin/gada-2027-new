@@ -50,6 +50,11 @@ export type WeeklyOrder = {
   orderNote: string;
   delivered: boolean;
   dueDate?: string;
+  // delivery run status (driver screen)
+  status?: 'done' | 'failed';
+  failReason?: string;
+  statusAt?: string;
+  loaded?: boolean;
 };
 
 type ParsedWaLine = {
@@ -78,10 +83,10 @@ const DAY_SHORT_LABELS: Record<DayCode, string> = {
 };
 const DAY_NAMES: Record<DayCode, string> = {
   'א': 'ראשון - צפון (חיפה, קריות, עכו, נהריה, כרמיאל)',
-  'ב': 'שני - גוש דן + שרון',
+  'ב': 'שני - מרכז + שרון',
   'ג': 'שלישי - דרום רחוק (באר שבע עד ערד)',
   'ד': 'רביעי - דרום קרוב (אשדוד, אשקלון, קרית גת, שדרות)',
-  'ה': 'חמישי - שפלה + ירושלים והסביבה',
+  'ה': 'חמישי - מרכז + ירושלים והסביבה',
 };
 
 const CITY_COORDS: Record<string, [number, number]> = {
@@ -330,6 +335,26 @@ function planDayOfCity(city: string, zone?: ZoneId): DayCode {
 
 const PLAN_FLAG_KEY = 'gada_plan_v1_applied';
 
+// Center gets a truck twice a week (Monday and Thursday). A center branch keeps its
+// home day, but a new order goes to the next center day so it never waits a full week.
+const CENTER_DAYS: DayCode[] = ['ב', 'ה'];
+
+function israelDayIndex(): number {
+  try {
+    const wd = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Jerusalem', weekday: 'short' }).format(new Date());
+    return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(wd);
+  } catch {
+    return new Date().getDay();
+  }
+}
+
+function orderDayFor(b: { city: string; zone?: ZoneId; day: DayCode }): DayCode {
+  if (zoneOfBranch(b) !== 'center') return b.day;
+  const today = israelDayIndex(); // 0 = Sunday
+  const next = CENTER_DAYS.find((d) => DAY_ORDER[d] > today);
+  return next || CENTER_DAYS[0];
+}
+
 function calcRoadKm(cityA: string, cityB: string): number {
   if (cityA === cityB) return 3;
   const [lat1, lon1] = getCoords(cityA);
@@ -351,20 +376,7 @@ function inferFixedDayByCity(city: string, allBranches: Branch[]): DayCode {
   const clean = (city || '').trim();
   const existingInCity = allBranches.find((b) => (b.city || '').trim() === clean);
   if (existingInCity) return existingInCity.day;
-
-  if (['צפת', 'מעלות', 'נתניה', 'חדרה', 'בנימינה', 'זכרון יעקב', 'פרדס חנה', 'קיסריה', 'ראש פינה', 'קצרין'].includes(clean)) {
-    return 'ה';
-  }
-  if (['ירושלים', 'מעלה אדומים', 'בית שמש', 'מודיעין', 'מבשרת ציון', 'גבעת זאב', 'אבו גוש', 'הר אדר'].includes(clean)) {
-    return 'ד';
-  }
-  if (['באר שבע', 'דימונה', 'ערד', 'אשדוד', 'אשקלון', 'נתיבות', 'אופקים', 'שדרות', 'קרית גת', 'קרית מלאכי', 'ירוחם', 'רהט', 'להבים', 'מיתר', 'עומר'].includes(clean)) {
-    return 'ג';
-  }
-  if (['תל אביב', 'רמת גן', 'גבעתיים', 'בני ברק', 'חולון', 'בת ים', 'ראשון לציון', 'רחובות', 'נס ציונה', 'פתח תקווה', 'ראש העין', 'כפר סבא', 'רעננה', 'הוד השרון', 'הרצליה', 'רמת השרון', 'לוד', 'רמלה', 'יבנה', 'אור יהודה'].includes(clean)) {
-    return 'ב';
-  }
-  return 'א';
+  return planDayOfCity(clean);
 }
 
 function parseWhatsAppText(rawText: string, allBranches: Branch[], fallbackDay: DayCode): ParsedWaLine[] {
@@ -468,7 +480,7 @@ function parseWhatsAppText(rawText: string, allBranches: Branch[], fallbackDay: 
         matchedBranch: matched,
         branchName: matched.name,
         city: matched.city,
-        day: matched.day,
+        day: orderDayFor(matched),
         pallets,
         hasReturns: hasReturns || matched.hasReturns,
         returnsNote: returnsNote || matched.returnsNote || '',
@@ -476,7 +488,8 @@ function parseWhatsAppText(rawText: string, allBranches: Branch[], fallbackDay: 
       });
     } else {
       const finalCity = detectedCity || 'ללא עיר';
-      const inferredDay = detectedCity ? inferFixedDayByCity(detectedCity, allBranches) : fallbackDay;
+      const homeDay = detectedCity ? inferFixedDayByCity(detectedCity, allBranches) : fallbackDay;
+      const inferredDay = detectedCity ? orderDayFor({ city: detectedCity, day: homeDay }) : fallbackDay;
       results.push({
         rawLine,
         matchedBranch: null,
@@ -928,6 +941,10 @@ function normalizeOrderRemote(r: Record<string, unknown>, i: number): WeeklyOrde
     orderNote: String(r.orderNote || ''),
     delivered: Boolean(r.delivered),
     dueDate: r.dueDate ? String(r.dueDate) : undefined,
+    status: r.status === 'done' || r.status === 'failed' ? r.status : undefined,
+    failReason: r.failReason ? String(r.failReason) : undefined,
+    statusAt: r.statusAt ? String(r.statusAt) : undefined,
+    loaded: r.loaded ? true : undefined,
   } as WeeklyOrder;
 }
 
@@ -954,22 +971,7 @@ function MainApp() {
         if (Array.isArray(parsed)) {
           return parsed
             .filter((o) => o && typeof o === 'object')
-            .map((o, i) => {
-              const r = o as Record<string, unknown>;
-              return {
-                id: String(r.id || `ord-saved-${i}`),
-                branchId: String(r.branchId || ''),
-                branchName: String(r.branchName || ''),
-                city: String(r.city || ''),
-                day: toValidDay(r.day),
-                pallets: Number(r.pallets) || 0,
-                hasReturns: Boolean(r.hasReturns),
-                returnsNote: String(r.returnsNote || ''),
-                orderNote: String(r.orderNote || ''),
-                delivered: Boolean(r.delivered),
-                dueDate: r.dueDate ? String(r.dueDate) : undefined,
-              } as WeeklyOrder;
-            });
+            .map((o, i) => normalizeOrderRemote(o as Record<string, unknown>, i));
         }
       }
     } catch {
@@ -978,7 +980,11 @@ function MainApp() {
     return [];
   });
 
-  const [tab, setTab] = useState<'weekly' | 'route' | 'branches' | 'backup'>('weekly');
+  const [tab, setTab] = useState<'weekly' | 'route' | 'run' | 'branches' | 'backup'>('weekly');
+  const [runView, setRunView] = useState<'load' | 'driver' | 'report'>('driver');
+  const [failPickId, setFailPickId] = useState<string | null>(null);
+  const [reportToast, setReportToast] = useState('');
+  const [branchLimit, setBranchLimit] = useState<number>(40);
   const [selectedDay, setSelectedDay] = useState<DayCode>(() => {
     const today = new Date().getDay();
     const map: Record<number, DayCode> = { 0: 'א', 1: 'ב', 2: 'ג', 3: 'ד', 4: 'ה' };
@@ -1306,8 +1312,8 @@ function MainApp() {
               : item.day === 'ב'
               ? 'מרכז'
               : 'צפון',
-          day: item.day,
-          dayLabel: DAY_SHORT_LABELS[item.day],
+          day: item.city === 'ללא עיר' ? item.day : inferFixedDayByCity(item.city, updatedBranches),
+          dayLabel: DAY_SHORT_LABELS[item.city === 'ללא עיר' ? item.day : inferFixedDayByCity(item.city, updatedBranches)],
           priority: 0,
           opening: '08:00',
           pallets: item.pallets,
@@ -1410,7 +1416,7 @@ function MainApp() {
     let assignedDay: DayCode;
 
     if (targetBranch) {
-      assignedDay = targetBranch.day;
+      assignedDay = orderDayFor(targetBranch);
       setBranches((prev) =>
         prev.map((b) =>
           b.id === targetBranch!.id
@@ -1425,7 +1431,8 @@ function MainApp() {
         )
       );
     } else {
-      assignedDay = inferFixedDayByCity(rawCity, branches);
+      const homeDay = inferFixedDayByCity(rawCity, branches);
+      assignedDay = orderDayFor({ city: rawCity, day: homeDay });
       const newBranch: Branch = {
         id: `b-auto-${Date.now()}`,
         chain: rawBranch.split(' ')[0] || 'כללי',
@@ -1441,8 +1448,8 @@ function MainApp() {
             : assignedDay === 'ב'
             ? 'מרכז'
             : 'צפון',
-        day: assignedDay,
-        dayLabel: DAY_SHORT_LABELS[assignedDay],
+        day: homeDay,
+        dayLabel: DAY_SHORT_LABELS[homeDay],
         priority: 0,
         opening: '08:00',
         pallets: orderPalletsInput,
@@ -1497,7 +1504,13 @@ function MainApp() {
     });
     setBranches(nextBranches);
     setWeeklyOrders((prev) =>
-      prev.map((o) => (!o.dueDate && dayById[o.branchId] ? { ...o, day: dayById[o.branchId] } : o))
+      prev.map((o) => {
+        if (o.dueDate || !dayById[o.branchId]) return o;
+        const b = branches.find((x) => x.id === o.branchId);
+        // center orders may sit on either center day
+        if (b && zoneOfBranch(b) === 'center' && CENTER_DAYS.includes(o.day)) return o;
+        return { ...o, day: dayById[o.branchId] };
+      })
     );
     setLastAssignedMsg('✅ כל הסניפים שובצו לימים לפי תוכנית האזורים.');
   }
@@ -1573,6 +1586,37 @@ function MainApp() {
     );
   }
 
+  function nowHHMM(): string {
+    const d = new Date();
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  }
+
+  // driver screen: mark every order of this branch on the selected day
+  function setStopStatus(branchId: string, status: 'done' | 'failed' | null, reason = '') {
+    const at = nowHHMM();
+    setWeeklyOrders((prev) =>
+      prev.map((o) =>
+        o.branchId === branchId && o.day === selectedDay
+          ? {
+              ...o,
+              status: status || undefined,
+              failReason: status === 'failed' ? reason : undefined,
+              statusAt: status ? at : undefined,
+              delivered: status === 'done',
+            }
+          : o
+      )
+    );
+    setBranches((prev) => prev.map((b) => (b.id === branchId ? { ...b, delivered: status === 'done' } : b)));
+    setFailPickId(null);
+  }
+
+  function toggleLoaded(branchId: string, value: boolean) {
+    setWeeklyOrders((prev) =>
+      prev.map((o) => (o.branchId === branchId && o.day === selectedDay ? { ...o, loaded: value || undefined } : o))
+    );
+  }
+
   function handleDayChange(newDay: DayCode) {
     setSelectedDay(newDay);
     setCustomStartId('');
@@ -1625,11 +1669,13 @@ function MainApp() {
     if (isAddingNew) {
       setBranches((prev) => [normalized, ...prev]);
     } else {
+      const before = branches.find((b) => b.id === normalized.id);
+      const dayChanged = !!before && before.day !== normalized.day;
       updateBranch(normalized);
       setWeeklyOrders((prev) =>
         prev.map((o) =>
           o.branchId === normalized.id
-            ? { ...o, branchName: normalized.name, city: normalized.city, day: normalized.day }
+            ? { ...o, branchName: normalized.name, city: normalized.city, day: dayChanged ? normalized.day : o.day }
             : o
         )
       );
@@ -1650,6 +1696,22 @@ function MainApp() {
   function addressSearchLink(b: { name: string; city: string }): string {
     return `https://www.google.com/search?q=${encodeURIComponent(`${b.name} ${b.city} כתובת`)}`;
   }
+
+  function closeEditor() {
+    setEditingBranch(null);
+    setIsAddingNew(false);
+    setConfirmDelete(false);
+  }
+
+  // the edit sheet sits over the screen; stop the page behind it from scrolling
+  useEffect(() => {
+    if (!editingBranch) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [editingBranch]);
 
   function openNewBranchForm() {
     setIsAddingNew(true);
@@ -1710,21 +1772,9 @@ function MainApp() {
       const importedBranches = rawBranches.map((item, i) =>
         normalizeBranch((item || {}) as Record<string, unknown>, i)
       );
-      const importedOrders: WeeklyOrder[] = (Array.isArray(rawOrders) ? rawOrders : []).map((o, i) => {
-        const r = (o || {}) as Record<string, unknown>;
-        return {
-          id: String(r.id || `ord-imp-${Date.now()}-${i}`),
-          branchId: String(r.branchId || ''),
-          branchName: String(r.branchName || ''),
-          city: String(r.city || ''),
-          day: toValidDay(r.day),
-          pallets: Number(r.pallets) || 0,
-          hasReturns: Boolean(r.hasReturns),
-          returnsNote: String(r.returnsNote || ''),
-          orderNote: String(r.orderNote || ''),
-          delivered: Boolean(r.delivered),
-        };
-      });
+      const importedOrders: WeeklyOrder[] = (Array.isArray(rawOrders) ? rawOrders : []).map((o, i) =>
+        normalizeOrderRemote((o || {}) as Record<string, unknown>, i)
+      );
       setPendingImport({ branches: importedBranches, orders: importedOrders });
       setImportMsg(null);
     } catch (err) {
@@ -1844,6 +1894,80 @@ function MainApp() {
   }, [stopsWithEta, departureTime]);
   const mapsRouteLink = buildFullGoogleMapsRoute(smartRoute.ordered);
 
+  // ---- delivery run: warehouse load order, driver marks, report ----
+  const runStops = useMemo(() => {
+    const byBranch = new Map<string, WeeklyOrder[]>();
+    weeklyOrders
+      .filter((o) => o.day === selectedDay)
+      .forEach((o) => byBranch.set(o.branchId, [...(byBranch.get(o.branchId) || []), o]));
+    return stopsWithEta
+      .map((st, idx) => ({ ...st, num: idx + 1, orders: byBranch.get(st.branch.id) || [] }))
+      .filter((st) => st.orders.length > 0)
+      .map((st) => {
+        const failed = st.orders.find((o) => o.status === 'failed');
+        const status: 'done' | 'failed' | 'open' = failed
+          ? 'failed'
+          : st.orders.every((o) => o.status === 'done')
+          ? 'done'
+          : 'open';
+        return {
+          ...st,
+          status,
+          failReason: failed?.failReason || '',
+          statusAt: (failed || st.orders.find((o) => o.statusAt))?.statusAt || '',
+          pallets: st.orders.reduce((sum, o) => sum + (o.pallets || 0), 0),
+          loaded: st.orders.every((o) => o.loaded),
+          hasReturns: st.orders.some((o) => o.hasReturns) || st.branch.hasReturns,
+        };
+      });
+  }, [stopsWithEta, weeklyOrders, selectedDay]);
+
+  const runCounts = useMemo(() => {
+    const done = runStops.filter((s) => s.status === 'done');
+    const failed = runStops.filter((s) => s.status === 'failed');
+    return {
+      total: runStops.length,
+      done: done.length,
+      failed: failed.length,
+      open: runStops.length - done.length - failed.length,
+      palletsTotal: runStops.reduce((sum, s) => sum + s.pallets, 0),
+      palletsDone: done.reduce((sum, s) => sum + s.pallets, 0),
+      loaded: runStops.filter((s) => s.loaded).length,
+    };
+  }, [runStops]);
+
+  const reportText = useMemo(() => {
+    const lines = [
+      `📋 דוח חלוקה • יום ${DAY_SHORT_LABELS[selectedDay]}`,
+      `✅ סופק: ${runCounts.done} מתוך ${runCounts.total} • ${runCounts.palletsDone} משטחים`,
+    ];
+    if (runCounts.failed > 0) {
+      lines.push(`❌ לא סופק: ${runCounts.failed}`);
+      runStops
+        .filter((s) => s.status === 'failed')
+        .forEach((s) => lines.push(`• ${s.branch.name}, ${s.branch.city}${s.failReason ? ` (${s.failReason})` : ''}`));
+    }
+    if (runCounts.open > 0) {
+      lines.push(`⏳ עוד לא סומן: ${runCounts.open}`);
+      runStops.filter((s) => s.status === 'open').forEach((s) => lines.push(`• ${s.branch.name}, ${s.branch.city}`));
+    }
+    return lines.join('\n');
+  }, [runStops, runCounts, selectedDay]);
+
+  async function copyReport() {
+    try {
+      if (navigator.share) {
+        await navigator.share({ text: reportText });
+        return;
+      }
+      await navigator.clipboard.writeText(reportText);
+      setReportToast('✅ הדוח הועתק, אפשר להדביק בוואטסאפ');
+    } catch {
+      setReportToast('');
+    }
+    setTimeout(() => setReportToast(''), 4000);
+  }
+
   const totalPalletsInRoute = smartRoute.ordered.reduce((sum, b) => sum + (b.pallets || 0), 0);
   const euroStopsInRoute = smartRoute.ordered.filter((b) => b.requiresEuroPallet).length;
   const returnStopsInRoute = smartRoute.ordered.filter((b) => b.hasReturns).length;
@@ -1957,6 +2081,10 @@ function MainApp() {
       );
   }, [branches, search, dayFilter, chainFilter, specialFilter]);
 
+  useEffect(() => {
+    setBranchLimit(40);
+  }, [search, dayFilter, chainFilter, specialFilter]);
+
   const chains = useMemo(
     () =>
       Array.from(new Set(branches.map((b) => b.chain).filter(Boolean))).sort((a, b) =>
@@ -1974,7 +2102,7 @@ function MainApp() {
   return (
     <div dir="rtl">
       <header>
-        <img src="/logo.webp" alt="Gada" onError={(e) => (e.currentTarget.style.display = 'none')} />
+        <img src="/icons/icon-192.png" alt="Gada" onError={(e) => (e.currentTarget.style.display = 'none')} />
         <div style={{ flex: 1 }}>
           <h1>גדא י.קרן בע״מ</h1>
           <p>סוכן חכם לקווי חלוקה • {nowClock}</p>
@@ -1992,6 +2120,9 @@ function MainApp() {
         <button className={tab === 'route' ? 'active' : ''} onClick={() => setTab('route')}>
           מסלול
         </button>
+        <button className={tab === 'run' ? 'active' : ''} onClick={() => setTab('run')}>
+          ביצוע
+        </button>
         <button className={tab === 'branches' ? 'active' : ''} onClick={() => setTab('branches')}>
           סניפים
         </button>
@@ -2002,8 +2133,12 @@ function MainApp() {
 
       <main>
         {editingBranch && (
-          <div className="card modal-card">
-            <h2>{isAddingNew ? 'הוספת סניף חדש' : `עריכת סניף: ${editingBranch.name}`}</h2>
+          <div className="sheet-backdrop" onClick={closeEditor}>
+          <div className="card modal-card sheet" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <div className="sheet-head">
+              <h2>{isAddingNew ? 'הוספת סניף חדש' : `עריכת סניף: ${editingBranch.name}`}</h2>
+              <button type="button" className="sheet-x" aria-label="סגור" onClick={closeEditor}>✕</button>
+            </div>
             <form onSubmit={saveEditedBranch}>
               <label>
                 שם הסניף
@@ -2203,15 +2338,7 @@ function MainApp() {
                 <button type="submit" className="btn btn-gold" style={{ flex: 1 }}>
                   שמור בזיכרון ✔
                 </button>
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => {
-                    setEditingBranch(null);
-                    setIsAddingNew(false);
-                    setConfirmDelete(false);
-                  }}
-                >
+                <button type="button" className="btn" onClick={closeEditor}>
                   ביטול
                 </button>
               </div>
@@ -2237,6 +2364,7 @@ function MainApp() {
                 </div>
               )}
             </form>
+          </div>
           </div>
         )}
 
@@ -2360,7 +2488,7 @@ function MainApp() {
             </div>
 
             <div className="plan-note">
-              <span>א צפון • ב גוש דן + שרון • ג דרום רחוק • ד דרום קרוב • ה שפלה + ירושלים</span>
+              <span>א צפון • ב מרכז + שרון • ג דרום רחוק • ד דרום קרוב • ה מרכז + ירושלים. מרכז מקבל משאית פעמיים בשבוע</span>
               <button type="button" className="btn btn-xs" onClick={applyZonePlan}>שבץ מחדש לפי התוכנית</button>
             </div>
 
@@ -2658,7 +2786,28 @@ function MainApp() {
               />
               {stopsWithEta.length === 0 && (
                 <div className="rh-empty">
-                  אין תחנות בקו הזה. {onlyActiveToday ? 'לא שובצו הזמנות ליום הזה, אפשר לעבור ל"כל סניפי היום".' : 'אין סניפים ליום הזה.'}
+                  {onlyActiveToday ? 'לא שובצו הזמנות ליום הזה.' : 'אין סניפים ליום הזה.'}
+                  {onlyActiveToday && (
+                    <div className="rh-empty-actions">
+                      <button type="button" className="btn btn-sm btn-gold" onClick={() => setTab('weekly')}>
+                        + הוסף הזמנה
+                      </button>
+                      {dayBranchesAll.length > 0 && (
+                        <button type="button" className="btn btn-sm" onClick={() => setOnlyActiveToday(false)}>
+                          הצג את כל סניפי היום ({dayBranchesAll.length})
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+              {!onlyActiveToday && stopsWithEta.length > 0 && (
+                <div className="rh-warn">
+                  מוצגים כל {dayBranchesAll.length} סניפי היום, לא רק הזמנות.
+                  {stopsWithEta.length > 30 ? ' זה יותר ממה שמשאית אחת עושה ביום.' : ''}
+                  <button type="button" className="btn btn-xs" onClick={() => setOnlyActiveToday(true)}>
+                    חזור להזמנות בלבד ({activeDayCount})
+                  </button>
                 </div>
               )}
               {stopsWithEta.length > 0 && (
@@ -2758,7 +2907,7 @@ function MainApp() {
                               <button type="button" className="btn btn-sm" onClick={() => { setIsAddingNew(false); setEditingBranch(b); }}>
                                 ✏️ ערוך
                               </button>
-                              <button type="button" className={`btn btn-sm ${b.delivered ? 'btn-done' : ''}`} onClick={() => toggleBranchFlag(b.id, 'delivered')}>
+                              <button type="button" className={`btn btn-sm ${b.delivered ? 'btn-done' : ''}`} onClick={() => setStopStatus(b.id, b.delivered ? null : 'done')}>
                                 {b.delivered ? '✔ נפרק' : 'נפרק'}
                               </button>
                             </div>
@@ -2797,10 +2946,10 @@ function MainApp() {
                     onChange={(e) => handleDayChange(e.target.value as DayCode)}
                   >
                     <option value="א">ראשון - צפון</option>
-                    <option value="ב">שני - גוש דן + שרון</option>
+                    <option value="ב">שני - מרכז + שרון</option>
                     <option value="ג">שלישי - דרום רחוק</option>
                     <option value="ד">רביעי - דרום קרוב</option>
-                    <option value="ה">חמישי - שפלה + ירושלים</option>
+                    <option value="ה">חמישי - מרכז + ירושלים</option>
                   </select>
                 </label>
                 <label>
@@ -2913,6 +3062,169 @@ function MainApp() {
           </div>
         )}
 
+        {tab === 'run' && (
+          <div>
+            <div className="day-chips">
+              {DAYS_LIST.map((d) => (
+                <button key={d} type="button" className={`day-chip ${selectedDay === d ? 'on' : ''}`} onClick={() => handleDayChange(d)}>
+                  {DAY_SHORT_LABELS[d]}
+                  <small>{weeklyOrders.filter((o) => o.day === d).length}</small>
+                </button>
+              ))}
+            </div>
+
+            <div className="run-tabs">
+              <button type="button" className={runView === 'load' ? 'on' : ''} onClick={() => setRunView('load')}>
+                📦 העמסה
+              </button>
+              <button type="button" className={runView === 'driver' ? 'on' : ''} onClick={() => setRunView('driver')}>
+                🚛 נהג
+              </button>
+              <button type="button" className={runView === 'report' ? 'on' : ''} onClick={() => setRunView('report')}>
+                📋 דוח
+              </button>
+            </div>
+
+            {runStops.length === 0 ? (
+              <div className="card run-empty">
+                אין הזמנות ליום {DAY_SHORT_LABELS[selectedDay]}. ההזמנות שנכנסות בלוח השבועי מופיעות כאן לפי סדר הקו.
+                <div style={{ marginTop: 10 }}>
+                  <button type="button" className="btn btn-sm btn-gold" onClick={() => setTab('weekly')}>
+                    + הוסף הזמנה
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                {runView === 'load' && (
+                  <div className="card">
+                    <h2>סדר העמסה • יום {DAY_SHORT_LABELS[selectedDay]}</h2>
+                    <p className="run-hint">
+                      מעמיסים מהסוף להתחלה: מה שנפרק אחרון נכנס ראשון למשאית. {runCounts.palletsTotal} משטחים, הועמסו{' '}
+                      {runCounts.loaded} מתוך {runCounts.total}.
+                    </p>
+                    <div className="run-progress">
+                      <span style={{ width: `${(runCounts.loaded / runCounts.total) * 100}%` }} />
+                    </div>
+                    {[...runStops].reverse().map((st, i) => (
+                      <label key={st.branch.id} className={`load-row ${st.loaded ? 'is-loaded' : ''}`}>
+                        <input type="checkbox" checked={st.loaded} onChange={(e) => toggleLoaded(st.branch.id, e.target.checked)} />
+                        <span className="load-num">{i + 1}</span>
+                        <span className="load-body">
+                          <b>{st.branch.name}</b>
+                          <small>
+                            {st.branch.city} • נפרק בעצירה A{st.num}
+                            {st.branch.requiresEuroPallet ? ' • 🚨 יורו בלבד' : ''}
+                            {st.hasReturns ? ' • 🔄 החזרות' : ''}
+                          </small>
+                        </span>
+                        <span className="load-pl">{st.pallets}<small>משטחים</small></span>
+                      </label>
+                    ))}
+                  </div>
+                )}
+
+                {runView === 'driver' && (
+                  <div className="card">
+                    <h2>
+                      קו יום {DAY_SHORT_LABELS[selectedDay]} • {runCounts.done + runCounts.failed} מתוך {runCounts.total} סומנו
+                    </h2>
+                    <div className="run-progress">
+                      <span style={{ width: `${((runCounts.done + runCounts.failed) / runCounts.total) * 100}%` }} />
+                    </div>
+                    {runStops.map((st) => (
+                      <div key={st.branch.id} className={`drv-row drv-${st.status}`}>
+                        <div className="drv-top">
+                          <span className="drv-num">A{st.num}</span>
+                          <span className="drv-body">
+                            <b>{st.branch.name}</b>
+                            <small>
+                              {st.eta} • {st.branch.address ? `${st.branch.address}, ` : ''}
+                              {st.branch.city} • {st.pallets} משטחים
+                              {st.branch.requiresEuroPallet ? ' • 🚨 יורו' : ''}
+                              {st.hasReturns ? ' • 🔄 החזרות' : ''}
+                            </small>
+                          </span>
+                          <a className="btn btn-xs" href={buildWazeLinkForBranch(st.branch)} target="_blank" rel="noreferrer">
+                            Waze
+                          </a>
+                        </div>
+                        {st.status === 'open' && failPickId !== st.branch.id && (
+                          <div className="drv-actions">
+                            <button type="button" className="btn drv-ok" onClick={() => setStopStatus(st.branch.id, 'done')}>
+                              ✅ סופק
+                            </button>
+                            <button type="button" className="btn drv-no" onClick={() => setFailPickId(st.branch.id)}>
+                              ❌ לא סופק
+                            </button>
+                          </div>
+                        )}
+                        {st.status === 'open' && failPickId === st.branch.id && (
+                          <div className="drv-reasons">
+                            <small>למה לא סופק?</small>
+                            <div>
+                              {['סגור', 'סירבו לקבל', 'אין מקום', 'לא הספקתי', 'אחר'].map((r) => (
+                                <button key={r} type="button" className="pill" onClick={() => setStopStatus(st.branch.id, 'failed', r)}>
+                                  {r}
+                                </button>
+                              ))}
+                              <button type="button" className="pill" onClick={() => setFailPickId(null)}>
+                                ביטול
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                        {st.status !== 'open' && (
+                          <div className="drv-mark">
+                            <span>
+                              {st.status === 'done' ? '✅ סופק' : `❌ לא סופק${st.failReason ? `: ${st.failReason}` : ''}`}
+                              {st.statusAt ? ` • ${st.statusAt}` : ''}
+                            </span>
+                            <button type="button" className="btn btn-xs" onClick={() => setStopStatus(st.branch.id, null)}>
+                              בטל סימון
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {runView === 'report' && (
+                  <div className="card">
+                    <h2>דוח חלוקה • יום {DAY_SHORT_LABELS[selectedDay]}</h2>
+                    <div className="rep-stats">
+                      <div className="rep-ok"><b>{runCounts.done}</b><small>סופק</small></div>
+                      <div className="rep-no"><b>{runCounts.failed}</b><small>לא סופק</small></div>
+                      <div><b>{runCounts.open}</b><small>לא סומן</small></div>
+                      <div><b>{runCounts.palletsDone}/{runCounts.palletsTotal}</b><small>משטחים</small></div>
+                    </div>
+                    {runStops.filter((st) => st.status !== 'done').length > 0 && (
+                      <div className="rep-list">
+                        {runStops
+                          .filter((st) => st.status !== 'done')
+                          .map((st) => (
+                            <div key={st.branch.id} className={`rep-line rep-${st.status}`}>
+                              <b>{st.branch.name}</b>, {st.branch.city}
+                              <small>
+                                {st.status === 'failed' ? `לא סופק${st.failReason ? `: ${st.failReason}` : ''}` : 'עוד לא סומן'}
+                              </small>
+                            </div>
+                          ))}
+                      </div>
+                    )}
+                    <pre className="rep-text">{reportText}</pre>
+                    <button type="button" className="btn btn-done" style={{ width: '100%' }} onClick={copyReport}>
+                      📤 שלח / העתק דוח
+                    </button>
+                    {reportToast && <div className="toast-inline">{reportToast}</div>}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
         {tab === 'branches' && (
           <div className="card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -2932,10 +3244,10 @@ function MainApp() {
               <select value={dayFilter} onChange={(e) => setDayFilter(e.target.value)}>
                 <option value="all">כל הימים</option>
                 <option value="א">ראשון - צפון</option>
-                <option value="ב">שני - גוש דן + שרון</option>
+                <option value="ב">שני - מרכז + שרון</option>
                 <option value="ג">שלישי - דרום רחוק</option>
                 <option value="ד">רביעי - דרום קרוב</option>
-                <option value="ה">חמישי - שפלה + ירושלים</option>
+                <option value="ה">חמישי - מרכז + ירושלים</option>
               </select>
               <select value={chainFilter} onChange={(e) => setChainFilter(e.target.value)}>
                 <option value="all">כל הרשתות</option>
@@ -3015,10 +3327,12 @@ function MainApp() {
               </div>
             )}
             <p style={{ fontSize: 13, color: '#475569' }}>
-              מציג {filteredBranches.length} סניפים • כל לחיצה נשמרת אוטומטית בזיכרון
+              {filteredBranches.length > branchLimit
+                ? `מציג ${branchLimit} מתוך ${filteredBranches.length} סניפים. חיפוש מוצא בכולם.`
+                : `מציג ${filteredBranches.length} סניפים`}
             </p>
 
-            {filteredBranches.map((b) => (
+            {filteredBranches.slice(0, branchLimit).map((b) => (
               <div
                 key={b.id}
                 className={`branch-item ${b.requiresEuroPallet ? 'branch-euro-item' : ''} ${
@@ -3058,7 +3372,7 @@ function MainApp() {
 
                   {b.note && (
                     <div>
-                      <small style={{ color: '#0f172a' }}>📝 {b.note}</small>
+                      <small className="branch-note">📝 {b.note}</small>
                     </div>
                   )}
 
@@ -3122,6 +3436,11 @@ function MainApp() {
                 </div>
               </div>
             ))}
+            {filteredBranches.length > branchLimit && (
+              <button type="button" className="btn show-more" onClick={() => setBranchLimit((n) => n + 60)}>
+                הצג עוד ({filteredBranches.length - branchLimit} נשארו)
+              </button>
+            )}
           </div>
         )}
 

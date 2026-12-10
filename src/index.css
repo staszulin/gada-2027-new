@@ -1462,3 +1462,4 @@ nav button{font-size:13.5px;padding:12px 2px;white-space:nowrap}
 .assigned-toast{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .qa-undo{flex:none}
 @media (max-width:420px){.qa-two{grid-template-columns:1fr 1fr}.qa-two .stepper{grid-column:1/-1;justify-self:start}}
+.zm-total .zm-cell.warn b{color:#f5b942}

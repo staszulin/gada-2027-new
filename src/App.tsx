@@ -26,6 +26,7 @@ export type Branch = {
   returnsNote: string;
   activeToday: boolean;
   delivered: boolean;
+  addressSource?: string;
 };
 
 export type WeeklyOrder = {
@@ -192,6 +193,7 @@ function normalizeBranch(raw: Record<string, unknown>, idx: number): Branch {
     returnsNote: String(raw.returnsNote || ''),
     activeToday: Boolean(raw.activeToday),
     delivered: Boolean(raw.delivered),
+    addressSource: String(raw.addressSource || ''),
   };
 }
 
@@ -570,7 +572,25 @@ function MainApp() {
       const saved = localStorage.getItem(ORDERS_STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) return parsed;
+        if (Array.isArray(parsed)) {
+          return parsed
+            .filter((o) => o && typeof o === 'object')
+            .map((o, i) => {
+              const r = o as Record<string, unknown>;
+              return {
+                id: String(r.id || `ord-saved-${i}`),
+                branchId: String(r.branchId || ''),
+                branchName: String(r.branchName || ''),
+                city: String(r.city || ''),
+                day: toValidDay(r.day),
+                pallets: Number(r.pallets) || 0,
+                hasReturns: Boolean(r.hasReturns),
+                returnsNote: String(r.returnsNote || ''),
+                orderNote: String(r.orderNote || ''),
+                delivered: Boolean(r.delivered),
+              } as WeeklyOrder;
+            });
+        }
       }
     } catch {
       // ignore
@@ -607,12 +627,13 @@ function MainApp() {
   const [search, setSearch] = useState('');
   const [dayFilter, setDayFilter] = useState<string>('all');
   const [chainFilter, setChainFilter] = useState<string>('all');
-  const [specialFilter, setSpecialFilter] = useState<'all' | 'early' | 'euro' | 'merchandiser' | 'returns'>('all');
+  const [specialFilter, setSpecialFilter] = useState<'all' | 'early' | 'euro' | 'merchandiser' | 'returns' | 'noaddr'>('all');
   const [editingBranch, setEditingBranch] = useState<Branch | null>(null);
   const [isAddingNew, setIsAddingNew] = useState<boolean>(false);
   const [importMsg, setImportMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [pendingImport, setPendingImport] = useState<{ branches: Branch[]; orders: WeeklyOrder[] } | null>(null);
   const [pasteText, setPasteText] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState<boolean>(false);
 
   useEffect(() => {
     try {
@@ -643,13 +664,16 @@ function MainApp() {
     return parseWhatsAppText(waRawText, branches, selectedDay);
   }, [waRawText, branches, selectedDay]);
 
+  const waValidLines = waParsedPreview.filter((it) => it.matchedBranch || it.city !== 'ללא עיר');
+  const waIgnoredCount = waParsedPreview.length - waValidLines.length;
+
   function commitWhatsAppOrders() {
-    if (waParsedPreview.length === 0) return;
+    if (waValidLines.length === 0) return;
 
     const updatedBranches = [...branches];
     const newOrdersToAdd: WeeklyOrder[] = [];
 
-    waParsedPreview.forEach((item, index) => {
+    waValidLines.forEach((item, index) => {
       let targetBranch = item.matchedBranch;
 
       if (targetBranch) {
@@ -840,10 +864,16 @@ function MainApp() {
   }
 
   function removeWeeklyOrder(orderId: string, branchId: string) {
+    const otherOrders = weeklyOrders.filter((o) => o.id !== orderId && o.branchId === branchId);
     setWeeklyOrders((prev) => prev.filter((o) => o.id !== orderId));
-    setBranches((prev) =>
-      prev.map((b) => (b.id === branchId ? { ...b, activeToday: false, pallets: 0 } : b))
-    );
+    if (otherOrders.length === 0) {
+      setBranches((prev) =>
+        prev.map((b) => (b.id === branchId ? { ...b, activeToday: false, pallets: 0 } : b))
+      );
+    } else {
+      const total = otherOrders.reduce((sum, o) => sum + o.pallets, 0);
+      setBranches((prev) => prev.map((b) => (b.id === branchId ? { ...b, pallets: total } : b)));
+    }
   }
 
   function toggleOrderDelivered(orderId: string, branchId: string) {
@@ -904,9 +934,29 @@ function MainApp() {
       setBranches((prev) => [normalized, ...prev]);
     } else {
       updateBranch(normalized);
+      setWeeklyOrders((prev) =>
+        prev.map((o) =>
+          o.branchId === normalized.id
+            ? { ...o, branchName: normalized.name, city: normalized.city, day: normalized.day }
+            : o
+        )
+      );
     }
     setEditingBranch(null);
     setIsAddingNew(false);
+    setConfirmDelete(false);
+  }
+
+  function deleteBranchById(id: string) {
+    setBranches((prev) => prev.filter((b) => b.id !== id));
+    setWeeklyOrders((prev) => prev.filter((o) => o.branchId !== id));
+    setEditingBranch(null);
+    setIsAddingNew(false);
+    setConfirmDelete(false);
+  }
+
+  function addressSearchLink(b: { name: string; city: string }): string {
+    return `https://www.google.com/search?q=${encodeURIComponent(`${b.name} ${b.city} כתובת`)}`;
   }
 
   function openNewBranchForm() {
@@ -1046,7 +1096,7 @@ function MainApp() {
   );
 
   const branchesForRouting = useMemo(() => {
-    if (onlyActiveToday && activeDayCount > 0) {
+    if (onlyActiveToday) {
       return dayBranchesAll.filter((b) => b.activeToday);
     }
     return dayBranchesAll;
@@ -1069,7 +1119,8 @@ function MainApp() {
       const arrivesBeforeOpen = currentMins < openingMins;
       currentMins += 25;
       prevCity = b.city;
-      return { branch: b, distFromPrevKm: distKm, eta, arrivesBeforeOpen };
+      const dayOffset = Math.floor(currentMins / 1440);
+      return { branch: b, distFromPrevKm: distKm, eta, arrivesBeforeOpen, dayOffset };
     });
   }, [smartRoute.ordered, departureTime]);
 
@@ -1093,7 +1144,8 @@ function MainApp() {
 
     lines.push('');
 
-    stopsWithEta.forEach(({ branch: b, eta }, idx) => {
+    stopsWithEta.forEach(({ branch: b, eta: etaBase, dayOffset }, idx) => {
+      const eta = dayOffset > 0 ? `${etaBase} (למחרת)` : etaBase;
       const palletsLabel = b.pallets > 0 ? ` | *${b.pallets} מש׳*` : '';
       lines.push(`*${idx + 1}. ${b.name}* (${b.city}) — הגעה ~${eta}${palletsLabel}`);
 
@@ -1154,6 +1206,7 @@ function MainApp() {
         if (specialFilter === 'euro' && !b.requiresEuroPallet) return false;
         if (specialFilter === 'merchandiser' && !b.needsMerchandiser) return false;
         if (specialFilter === 'returns' && !b.hasReturns) return false;
+        if (specialFilter === 'noaddr' && b.address.trim()) return false;
         const q = search.trim();
         if (
           q &&
@@ -1196,6 +1249,7 @@ function MainApp() {
   const earlyCount = branches.filter((b) => b.earlyDropoff).length;
   const merchandiserCount = branches.filter((b) => b.needsMerchandiser).length;
   const returnsCount = branches.filter((b) => b.hasReturns).length;
+  const noAddrCount = branches.filter((b) => !b.address.trim()).length;
 
   return (
     <div dir="rtl">
@@ -1210,13 +1264,13 @@ function MainApp() {
 
       <nav>
         <button className={tab === 'weekly' ? 'active' : ''} onClick={() => setTab('weekly')}>
-          הזמנות א׳–ה׳ ({weeklyOrders.length})
+          הזמנות
         </button>
         <button className={tab === 'route' ? 'active' : ''} onClick={() => setTab('route')}>
-          סוכן מסלול ({smartRoute.ordered.length})
+          מסלול
         </button>
         <button className={tab === 'branches' ? 'active' : ''} onClick={() => setTab('branches')}>
-          סניפים ({branches.length})
+          סניפים
         </button>
         <button className={tab === 'backup' ? 'active' : ''} onClick={() => setTab('backup')}>
           גיבוי
@@ -1263,6 +1317,19 @@ function MainApp() {
                   placeholder="רחוב, מספר, רמפה / שער פריקה"
                 />
               </label>
+              <div style={{ margin: '-4px 0 8px' }}>
+                <a
+                  className="btn btn-xs"
+                  href={addressSearchLink(editingBranch)}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  🔍 חפש כתובת בגוגל
+                </a>
+                {editingBranch.addressSource && (
+                  <small style={{ marginInlineStart: 8, color: '#64748b' }}>מקור: {editingBranch.addressSource}</small>
+                )}
+              </div>
               <div className="grid-2">
                 <label>
                   טלפון מחסן / סניף
@@ -1372,6 +1439,26 @@ function MainApp() {
                 </label>
               )}
 
+              <div className="grid-2">
+                <label>
+                  אזור
+                  <input
+                    value={editingBranch.region}
+                    onChange={(e) => setEditingBranch({ ...editingBranch, region: e.target.value })}
+                    placeholder="צפון / מרכז / דרום"
+                  />
+                </label>
+                <label>
+                  סדר עדיפות בקו (0 = רגיל)
+                  <input
+                    type="number"
+                    min={0}
+                    value={editingBranch.priority}
+                    onChange={(e) => setEditingBranch({ ...editingBranch, priority: Number(e.target.value) || 0 })}
+                  />
+                </label>
+              </div>
+
               <label>
                 הערות פריקה / שער / איש קשר
                 <input
@@ -1391,11 +1478,33 @@ function MainApp() {
                   onClick={() => {
                     setEditingBranch(null);
                     setIsAddingNew(false);
+                    setConfirmDelete(false);
                   }}
                 >
                   ביטול
                 </button>
               </div>
+              {!isAddingNew && (
+                <div style={{ marginTop: 12 }}>
+                  {!confirmDelete ? (
+                    <button type="button" className="btn btn-del btn-sm" onClick={() => setConfirmDelete(true)}>
+                      🗑️ מחק סניף
+                    </button>
+                  ) : (
+                    <div className="live-match-box">
+                      <div>למחוק את <b>{editingBranch.name}</b> וגם את ההזמנות שלו? אי אפשר לבטל.</div>
+                      <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+                        <button type="button" className="btn btn-danger btn-sm" onClick={() => deleteBranchById(editingBranch.id)}>
+                          כן, מחק
+                        </button>
+                        <button type="button" className="btn btn-sm" onClick={() => setConfirmDelete(false)}>
+                          לא
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </form>
           </div>
         )}
@@ -1423,12 +1532,17 @@ function MainApp() {
                 placeholder={`לדוגמה (הדבק כאן):\nזול סטוק צפת 2 משטחים\nמקס סטוק עפולה - 3 מש׳ + החזרות\nבום באר שבע קניון הנגב 4\nזול סטוק מעלות (החזרות: 2 קרטונים)`}
               />
 
-              {waParsedPreview.length > 0 && (
+              {waIgnoredCount > 0 && (
+                <div className="live-match-box">
+                  ⚠️ {waIgnoredCount} שורות בלי עיר או סניף מוכר לא ישובצו. כדי לשבץ אותן, הוסף את שם העיר בשורה.
+                </div>
+              )}
+              {waValidLines.length > 0 && (
                 <div className="wa-preview-list">
                   <div style={{ fontWeight: 800, fontSize: 13, marginBottom: 6, color: '#0a1a3a' }}>
-                    זוהו {waParsedPreview.length} הזמנות מוכנות לשיבוץ:
+                    זוהו {waValidLines.length} הזמנות מוכנות לשיבוץ:
                   </div>
-                  {waParsedPreview.map((item, i) => (
+                  {waValidLines.map((item, i) => (
                     <div
                       key={i}
                       className={`wa-preview-row ${
@@ -1463,7 +1577,7 @@ function MainApp() {
                     style={{ width: '100%', marginTop: 8, fontSize: 14 }}
                     onClick={commitWhatsAppOrders}
                   >
-                    ✔ שבץ את כל {waParsedPreview.length} ההזמנות לטבלה
+                    ✔ שבץ את כל {waValidLines.length} ההזמנות לטבלה
                   </button>
                 </div>
               )}
@@ -1818,6 +1932,11 @@ function MainApp() {
                 >
                   🗺️ מסלול מלא ב-Maps
                 </a>
+                {smartRoute.ordered.length > 9 && (
+                  <small style={{ flexBasis: '100%', color: '#64748b' }}>
+                    Google Maps מקבל עד 9 תחנות: בקישור יופיעו 9 התחנות הראשונות מתוך {smartRoute.ordered.length}.
+                  </small>
+                )}
                 {stopsWithEta.length > 0 && (
                   <>
                     <button type="button" className="btn btn-done" onClick={copyRouteToWhatsApp}>
@@ -1842,7 +1961,12 @@ function MainApp() {
               <h2>
                 סדר תחנות מומלץ ({stopsWithEta.length}) • {DAY_NAMES[selectedDay]}
               </h2>
-              {stopsWithEta.map(({ branch: b, distFromPrevKm, eta, arrivesBeforeOpen }, idx) => (
+              {stopsWithEta.length === 0 && (
+                <div className="live-match-box">
+                  אין תחנות בקו הזה. {onlyActiveToday ? 'לא שובצו הזמנות ליום הזה, אפשר לעבור ל"כל סניפי היום".' : 'אין סניפים ליום הזה.'}
+                </div>
+              )}
+              {stopsWithEta.map(({ branch: b, distFromPrevKm, eta, arrivesBeforeOpen, dayOffset }, idx) => (
                 <div
                   key={b.id}
                   className={`stop-card ${b.delivered ? 'stop-done' : ''} ${
@@ -1862,7 +1986,7 @@ function MainApp() {
                         <span className="tag tag-end">סיום לפני קצרין</span>
                       )}
                     </div>
-                    <span className="eta-badge">הגעה ~{eta}</span>
+                    <span className="eta-badge">הגעה ~{eta}{dayOffset > 0 ? ' (למחרת)' : ''}</span>
                   </div>
 
                   {b.requiresEuroPallet && (
@@ -2030,6 +2154,13 @@ function MainApp() {
               >
                 🔄 החזרות ({returnsCount})
               </button>
+              <button
+                type="button"
+                className={specialFilter === 'noaddr' ? 'pill active' : 'pill'}
+                onClick={() => setSpecialFilter('noaddr')}
+              >
+                📍 חסרה כתובת ({noAddrCount})
+              </button>
             </div>
 
             <p style={{ fontSize: 13, color: '#475569' }}>
@@ -2067,6 +2198,11 @@ function MainApp() {
                     </span>
                     {b.earlyDropoff && <span className="tag tag-early">🟢 בלי חתימה</span>}
                     {b.hasReturns && <span className="tag tag-returns">🔄 יש החזרות</span>}
+                    {!b.address.trim() && (
+                      <a className="tag tag-end" href={addressSearchLink(b)} target="_blank" rel="noreferrer">
+                        📍 חסרה כתובת — חפש
+                      </a>
+                    )}
                   </div>
 
                   {b.note && (

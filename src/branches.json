@@ -4,8 +4,8 @@
     "chain": "זול סטוק",
     "name": "זול סטוק בית שאן",
     "city": "בית שאן",
-    "address": "",
-    "phone": "",
+    "address": "שאול המלך 22, בית שאן",
+    "phone": "04-6324829",
     "region": "צפון",
     "day": "א",
     "dayLabel": "ראשון",
@@ -13,7 +13,8 @@
     "opening": "08:00",
     "pallets": 0,
     "verified": true,
-    "note": "בית שאן - ראשון - צפון"
+    "note": "בית שאן - ראשון - צפון",
+    "addressSource": "מקור (לא מאומת במלואו): https://www.d.co.il/h-c20760-e0-p0-l0/"
   },
   {
     "id": "b-066",
@@ -244,48 +245,51 @@
     "chain": "מקס סטוק",
     "name": "מקס סטוק טבריה",
     "city": "טבריה",
-    "address": "",
+    "address": "יהודה הלוי 1, טבריה",
     "phone": "",
     "region": "צפון",
     "day": "א",
     "dayLabel": "ראשון",
     "priority": 0,
-    "opening": "08:00",
+    "opening": "08:30",
     "pallets": 0,
     "verified": true,
-    "note": "טבריה - ראשון - צפון"
+    "note": "טבריה - ראשון - צפון",
+    "addressSource": "מקור: https://www.maxstock.co.il/maxshops/"
   },
   {
     "id": "b-057",
     "chain": "זול סטוק",
     "name": "זול סטוק טירת כרמל",
     "city": "טירת כרמל",
-    "address": "",
-    "phone": "",
+    "address": "המלאכה 8, טירת כרמל",
+    "phone": "050-9743318",
     "region": "צפון",
     "day": "א",
     "dayLabel": "ראשון",
     "priority": 0,
-    "opening": "08:00",
+    "opening": "09:00",
     "pallets": 0,
     "verified": true,
-    "note": "טירת כרמל - ראשון - צפון"
+    "note": "טירת כרמל - ראשון - צפון",
+    "addressSource": "מקור: https://www.d.co.il/80236615/20760/"
   },
   {
     "id": "b-058",
     "chain": "מקס סטוק",
     "name": "מקס סטוק טירת כרמל",
     "city": "טירת כרמל",
-    "address": "",
+    "address": "נחום חת 5, מתחם שער הכרמל, טירת כרמל",
     "phone": "",
     "region": "צפון",
     "day": "א",
     "dayLabel": "ראשון",
     "priority": 0,
-    "opening": "08:00",
+    "opening": "09:00",
     "pallets": 0,
     "verified": true,
-    "note": "טירת כרמל - ראשון - צפון"
+    "note": "טירת כרמל - ראשון - צפון",
+    "addressSource": "מקור: https://www.maxstock.co.il/maxshops/"
   },
   {
     "id": "b-079",
@@ -388,8 +392,8 @@
     "chain": "זול סטוק",
     "name": "זול סטוק כרמיאל",
     "city": "כרמיאל",
-    "address": "",
-    "phone": "",
+    "address": "העמק 1, קניון כיכר העיר, כרמיאל",
+    "phone": "050-7887725",
     "region": "צפון",
     "day": "א",
     "dayLabel": "ראשון",
@@ -397,23 +401,25 @@
     "opening": "08:00",
     "pallets": 0,
     "verified": true,
-    "note": "כרמיאל - ראשון - צפון"
+    "note": "כרמיאל - ראשון - צפון",
+    "addressSource": "מקור (לא מאומת במלואו): https://www.d.co.il/h-c20760-e0-p0-l0/"
   },
   {
     "id": "b-030",
     "chain": "מקס סטוק",
     "name": "מקס סטוק כרמיאל",
     "city": "כרמיאל",
-    "address": "",
+    "address": "מעלה כמון 9, כרמיאל",
     "phone": "",
     "region": "צפון",
     "day": "א",
     "dayLabel": "ראשון",
     "priority": 0,
-    "opening": "08:00",
+    "opening": "09:00",
     "pallets": 0,
     "verified": true,
-    "note": "כרמיאל - ראשון - צפון"
+    "note": "כרמיאל - ראשון - צפון",
+    "addressSource": "מקור: https://www.maxstock.co.il/maxshops/"
   },
   {
     "id": "b-071",
@@ -532,16 +538,17 @@
     "chain": "מקס סטוק",
     "name": "מקס סטוק נהריה",
     "city": "נהריה",
-    "address": "",
+    "address": "מתחם חמד סנטר, נהריה",
     "phone": "",
     "region": "צפון",
     "day": "א",
     "dayLabel": "ראשון",
     "priority": 0,
-    "opening": "08:00",
+    "opening": "08:30",
     "pallets": 0,
     "verified": true,
-    "note": "נהריה - ראשון - צפון"
+    "note": "נהריה - ראשון - צפון",
+    "addressSource": "מקור (לא מאומת במלואו): https://www.maxstock.co.il/maxshops/"
   },
   {
     "id": "b-073",
@@ -564,16 +571,17 @@
     "chain": "מקס סטוק",
     "name": "מקס סטוק נוף הגליל",
     "city": "נוף הגליל",
-    "address": "",
+    "address": "מתחם ציר אורבן, נוף הגליל",
     "phone": "",
     "region": "צפון",
     "day": "א",
     "dayLabel": "ראשון",
     "priority": 0,
-    "opening": "08:00",
+    "opening": "09:00",
     "pallets": 0,
     "verified": true,
-    "note": "נוף הגליל - ראשון - צפון"
+    "note": "נוף הגליל - ראשון - צפון",
+    "addressSource": "מקור (לא מאומת במלואו): https://www.maxstock.co.il/maxshops/"
   },
   {
     "id": "b-075",
@@ -628,16 +636,17 @@
     "chain": "מקס סטוק",
     "name": "מקס סטוק נשר",
     "city": "נשר",
-    "address": "",
+    "address": "דרך בר יהודה 147, נשר",
     "phone": "",
     "region": "צפון",
     "day": "א",
     "dayLabel": "ראשון",
     "priority": 0,
-    "opening": "08:00",
+    "opening": "09:00",
     "pallets": 0,
     "verified": true,
-    "note": "נשר - ראשון - צפון"
+    "note": "נשר - ראשון - צפון",
+    "addressSource": "מקור (לא מאומת במלואו): https://www.maxstock.co.il/maxshops/"
   },
   {
     "id": "b-077",
@@ -660,16 +669,17 @@
     "chain": "מקס סטוק",
     "name": "מקס סטוק סכנין",
     "city": "סכנין",
-    "address": "",
+    "address": "הגליל 38, סכנין",
     "phone": "",
     "region": "צפון",
     "day": "א",
     "dayLabel": "ראשון",
     "priority": 0,
-    "opening": "08:00",
+    "opening": "09:00",
     "pallets": 0,
     "verified": true,
-    "note": "סכנין - ראשון - צפון"
+    "note": "סכנין - ראשון - צפון",
+    "addressSource": "מקור (לא מאומת במלואו): https://www.maxstock.co.il/maxshops/"
   },
   {
     "id": "b-039",
@@ -692,24 +702,25 @@
     "chain": "מקס סטוק",
     "name": "מקס סטוק עכו",
     "city": "עכו",
-    "address": "",
+    "address": "ברכה צפירה 1, עכו",
     "phone": "",
     "region": "צפון",
     "day": "א",
     "dayLabel": "ראשון",
     "priority": 0,
-    "opening": "08:00",
+    "opening": "09:00",
     "pallets": 0,
     "verified": true,
-    "note": "עכו - ראשון - צפון"
+    "note": "עכו - ראשון - צפון",
+    "addressSource": "מקור (לא מאומת במלואו): https://www.maxstock.co.il/maxshops/"
   },
   {
     "id": "b-064",
     "chain": "בום",
     "name": "בום עפולה",
     "city": "עפולה",
-    "address": "",
-    "phone": "",
+    "address": "הכרם 1, עפולה",
+    "phone": "050-2390660",
     "region": "צפון",
     "day": "א",
     "dayLabel": "ראשון",
@@ -717,7 +728,8 @@
     "opening": "08:00",
     "pallets": 0,
     "verified": true,
-    "note": "עפולה - ראשון - צפון"
+    "note": "עפולה - ראשון - צפון",
+    "addressSource": "מקור (לא מאומת במלואו): kal-kalan.net/category/boom/"
   },
   {
     "id": "b-063",
@@ -756,7 +768,7 @@
     "chain": "מקס סטוק",
     "name": "מקס סטוק עפולה",
     "city": "עפולה",
-    "address": "",
+    "address": "שד' יצחק רבין 20, מתחם רכבת צפון, עפולה",
     "phone": "",
     "region": "צפון",
     "day": "א",
@@ -765,7 +777,8 @@
     "opening": "08:00",
     "pallets": 0,
     "verified": true,
-    "note": "עפולה - ראשון - צפון"
+    "note": "עפולה - ראשון - צפון",
+    "addressSource": "מקור: https://www.maxstock.co.il/maxshops/"
   },
   {
     "id": "b-085",
@@ -820,7 +833,7 @@
     "chain": "מקס סטוק",
     "name": "מקס סטוק קרית אתא",
     "city": "קרית אתא",
-    "address": "",
+    "address": "זבולון 14, קרית אתא",
     "phone": "",
     "region": "צפון",
     "day": "א",
@@ -829,7 +842,8 @@
     "opening": "08:00",
     "pallets": 0,
     "verified": true,
-    "note": "קרית אתא - ראשון - צפון"
+    "note": "קרית אתא - ראשון - צפון",
+    "addressSource": "מקור (לא מאומת במלואו): https://www.maxstock.co.il/maxshops/"
   },
   {
     "id": "b-047",
@@ -916,16 +930,17 @@
     "chain": "מקס סטוק",
     "name": "מקס סטוק קרית ים",
     "city": "קרית ים",
-    "address": "",
+    "address": "גולדה מאיר 3, קרית ים",
     "phone": "",
     "region": "צפון",
     "day": "א",
     "dayLabel": "ראשון",
     "priority": 0,
-    "opening": "08:00",
+    "opening": "09:00",
     "pallets": 0,
     "verified": true,
-    "note": "קרית ים - ראשון - צפון"
+    "note": "קרית ים - ראשון - צפון",
+    "addressSource": "מקור: https://www.maxstock.co.il/maxshops/"
   },
   {
     "id": "b-045",
@@ -980,16 +995,17 @@
     "chain": "מקס סטוק",
     "name": "מקס סטוק קרית שמונה",
     "city": "קרית שמונה",
-    "address": "",
+    "address": "הנשיא 4, קניון נחמיה, קרית שמונה",
     "phone": "",
     "region": "צפון",
     "day": "א",
     "dayLabel": "ראשון",
     "priority": 0,
-    "opening": "08:00",
+    "opening": "09:00",
     "pallets": 0,
     "verified": true,
-    "note": "קרית שמונה - ראשון - צפון"
+    "note": "קרית שמונה - ראשון - צפון",
+    "addressSource": "מקור: https://www.maxstock.co.il/maxshops/"
   },
   {
     "id": "b-081",
@@ -1028,8 +1044,8 @@
     "chain": "זול סטוק",
     "name": "זול סטוק אור יהודה",
     "city": "אור יהודה",
-    "address": "",
-    "phone": "",
+    "address": "המפעל 2, אור יהודה",
+    "phone": "03-5336587",
     "region": "מרכז",
     "day": "ב",
     "dayLabel": "שני",
@@ -1037,7 +1053,8 @@
     "opening": "08:00",
     "pallets": 0,
     "verified": true,
-    "note": "אור יהודה - שני - מרכז"
+    "note": "אור יהודה - שני - מרכז",
+    "addressSource": "מקור (לא מאומת במלואו): https://www.d.co.il/h-c20760-e0-p0-l0/"
   },
   {
     "id": "b-142",
@@ -1108,16 +1125,17 @@
     "chain": "מקס סטוק",
     "name": "מקס סטוק בת ים",
     "city": "בת ים",
-    "address": "",
+    "address": "אבא ברדיצ'ב 13, בת ים",
     "phone": "",
     "region": "מרכז",
     "day": "ב",
     "dayLabel": "שני",
     "priority": 0,
-    "opening": "08:00",
+    "opening": "09:00",
     "pallets": 0,
     "verified": true,
-    "note": "בת ים - שני - מרכז"
+    "note": "בת ים - שני - מרכז",
+    "addressSource": "מקור: https://www.maxstock.co.il/maxshops/"
   },
   {
     "id": "b-099",
@@ -1140,7 +1158,7 @@
     "chain": "מקס סטוק",
     "name": "מקס סטוק גבעתיים",
     "city": "גבעתיים",
-    "address": "",
+    "address": "ויצמן 23, גבעתיים",
     "phone": "",
     "region": "מרכז",
     "day": "ב",
@@ -1149,7 +1167,8 @@
     "opening": "08:00",
     "pallets": 0,
     "verified": true,
-    "note": "גבעתיים - שני - מרכז"
+    "note": "גבעתיים - שני - מרכז",
+    "addressSource": "מקור (לא מאומת במלואו): https://www.maxstock.co.il/maxshops/"
   },
   {
     "id": "b-115",
@@ -1172,7 +1191,7 @@
     "chain": "מקס סטוק",
     "name": "מקס סטוק הוד השרון",
     "city": "הוד השרון",
-    "address": "",
+    "address": "סוקולוב 15, הוד השרון",
     "phone": "",
     "region": "מרכז",
     "day": "ב",
@@ -1181,7 +1200,8 @@
     "opening": "08:00",
     "pallets": 0,
     "verified": true,
-    "note": "הוד השרון - שני - מרכז"
+    "note": "הוד השרון - שני - מרכז",
+    "addressSource": "מקור (לא מאומת במלואו): https://www.maxstock.co.il/maxshops/"
   },
   {
     "id": "b-109",
@@ -1204,16 +1224,17 @@
     "chain": "מקס סטוק",
     "name": "מקס סטוק הרצליה",
     "city": "הרצליה",
-    "address": "",
+    "address": "סוקולוב 56, הרצליה",
     "phone": "",
     "region": "מרכז",
     "day": "ב",
     "dayLabel": "שני",
     "priority": 0,
-    "opening": "08:00",
+    "opening": "08:30",
     "pallets": 0,
     "verified": true,
-    "note": "הרצליה - שני - מרכז"
+    "note": "הרצליה - שני - מרכז",
+    "addressSource": "מקור (לא מאומת במלואו): https://www.maxstock.co.il/maxshops/"
   },
   {
     "id": "b-121",
@@ -1252,16 +1273,17 @@
     "chain": "מקס סטוק",
     "name": "מקס סטוק חולון",
     "city": "חולון",
-    "address": "",
+    "address": "הפלד 7, חולון",
     "phone": "",
     "region": "מרכז",
     "day": "ב",
     "dayLabel": "שני",
     "priority": 0,
-    "opening": "08:00",
+    "opening": "09:00",
     "pallets": 0,
     "verified": true,
-    "note": "חולון - שני - מרכז"
+    "note": "חולון - שני - מרכז",
+    "addressSource": "מקור: https://www.maxstock.co.il/maxshops/"
   },
   {
     "id": "b-122",
@@ -1300,16 +1322,17 @@
     "chain": "מקס סטוק",
     "name": "מקס סטוק יבנה",
     "city": "יבנה",
-    "address": "",
+    "address": "הירמוך 1, יבנה",
     "phone": "",
     "region": "מרכז",
     "day": "ב",
     "dayLabel": "שני",
     "priority": 0,
-    "opening": "08:00",
+    "opening": "09:00",
     "pallets": 0,
     "verified": true,
-    "note": "יבנה - שני - מרכז"
+    "note": "יבנה - שני - מרכז",
+    "addressSource": "מקור: https://www.maxstock.co.il/maxshops/"
   },
   {
     "id": "b-113",
@@ -1332,16 +1355,17 @@
     "chain": "מקס סטוק",
     "name": "מקס סטוק כפר סבא",
     "city": "כפר סבא",
-    "address": "",
+    "address": "עתיר ידע 4, אושילנד, כפר סבא",
     "phone": "",
     "region": "מרכז",
     "day": "ב",
     "dayLabel": "שני",
     "priority": 0,
-    "opening": "08:00",
+    "opening": "09:00",
     "pallets": 0,
     "verified": true,
-    "note": "כפר סבא - שני - מרכז"
+    "note": "כפר סבא - שני - מרכז",
+    "addressSource": "מקור: https://www.maxstock.co.il/maxshops/"
   },
   {
     "id": "b-137",
@@ -1652,16 +1676,17 @@
     "chain": "מקס סטוק",
     "name": "מקס סטוק רמלה",
     "city": "רמלה",
-    "address": "",
+    "address": "רח' היצירה, אזוה\"ת א', רמלה",
     "phone": "",
     "region": "מרכז",
     "day": "ב",
     "dayLabel": "שני",
     "priority": 0,
-    "opening": "08:00",
+    "opening": "09:00",
     "pallets": 0,
     "verified": true,
-    "note": "רמלה - שני - מרכז"
+    "note": "רמלה - שני - מרכז",
+    "addressSource": "מקור (לא מאומת במלואו): https://www.maxstock.co.il/maxshops/"
   },
   {
     "id": "b-097",
@@ -1684,16 +1709,17 @@
     "chain": "מקס סטוק",
     "name": "מקס סטוק רמת גן",
     "city": "רמת גן",
-    "address": "",
+    "address": "ביאליק 11, רמת גן",
     "phone": "",
     "region": "מרכז",
     "day": "ב",
     "dayLabel": "שני",
     "priority": 0,
-    "opening": "08:00",
+    "opening": "08:30",
     "pallets": 0,
     "verified": true,
-    "note": "רמת גן - שני - מרכז"
+    "note": "רמת גן - שני - מרכז",
+    "addressSource": "מקור (לא מאומת במלואו): https://www.maxstock.co.il/maxshops/"
   },
   {
     "id": "b-117",
@@ -1716,7 +1742,7 @@
     "chain": "מקס סטוק",
     "name": "מקס סטוק רמת השרון",
     "city": "רמת השרון",
-    "address": "",
+    "address": "סוקולוב 48, רמת השרון",
     "phone": "",
     "region": "מרכז",
     "day": "ב",
@@ -1725,7 +1751,8 @@
     "opening": "08:00",
     "pallets": 0,
     "verified": true,
-    "note": "רמת השרון - שני - מרכז"
+    "note": "רמת השרון - שני - מרכז",
+    "addressSource": "מקור (לא מאומת במלואו): https://www.maxstock.co.il/maxshops/"
   },
   {
     "id": "b-111",
@@ -1908,16 +1935,17 @@
     "chain": "מקס סטוק",
     "name": "מקס סטוק אשדוד",
     "city": "אשדוד",
-    "address": "",
+    "address": "בעלי המלאכה 4, אשדוד",
     "phone": "",
     "region": "דרום",
     "day": "ג",
     "dayLabel": "שלישי",
     "priority": 0,
-    "opening": "08:00",
+    "opening": "09:00",
     "pallets": 0,
     "verified": true,
-    "note": "אשדוד - שלישי - דרום"
+    "note": "אשדוד - שלישי - דרום",
+    "addressSource": "מקור: https://www.maxstock.co.il/maxshops/"
   },
   {
     "id": "b-169",
@@ -1972,16 +2000,17 @@
     "chain": "מקס סטוק",
     "name": "מקס סטוק אשקלון",
     "city": "אשקלון",
-    "address": "",
+    "address": "הפנינים 40, אשקלון",
     "phone": "",
     "region": "דרום",
     "day": "ג",
     "dayLabel": "שלישי",
     "priority": 0,
-    "opening": "08:00",
+    "opening": "09:00",
     "pallets": 0,
     "verified": true,
-    "note": "אשקלון - שלישי - דרום"
+    "note": "אשקלון - שלישי - דרום",
+    "addressSource": "מקור: https://www.maxstock.co.il/maxshops/"
   },
   {
     "id": "b-143",
@@ -2100,16 +2129,17 @@
     "chain": "ויקטורי",
     "name": "ויקטורי באר שבע",
     "city": "באר שבע",
-    "address": "",
-    "phone": "",
+    "address": "שדרות בן גוריון 15, באר שבע",
+    "phone": "074-7157270",
     "region": "דרום",
     "day": "ג",
     "dayLabel": "שלישי",
     "priority": 0,
-    "opening": "08:00",
+    "opening": "07:30",
     "pallets": 0,
     "verified": true,
-    "note": "באר שבע - שלישי"
+    "note": "באר שבע - שלישי",
+    "addressSource": "מקור (לא מאומת במלואו): https://www.victory.co.il/branches"
   },
   {
     "id": "b-146",
@@ -2132,16 +2162,17 @@
     "chain": "מקס סטוק",
     "name": "מקס סטוק באר שבע",
     "city": "באר שבע",
-    "address": "",
+    "address": "מתחם מבנה, יצחק נפחא 25, באר שבע",
     "phone": "",
     "region": "דרום",
     "day": "ג",
     "dayLabel": "שלישי",
     "priority": 0,
-    "opening": "08:00",
+    "opening": "09:00",
     "pallets": 0,
     "verified": true,
-    "note": "באר שבע - שלישי - דרום"
+    "note": "באר שבע - שלישי - דרום",
+    "addressSource": "מקור: https://www.maxstock.co.il/maxshops/"
   },
   {
     "id": "b-152",
@@ -2157,7 +2188,8 @@
     "opening": "08:00",
     "pallets": 0,
     "verified": true,
-    "note": "באר שבע - שלישי"
+    "note": "באר שבע - שלישי",
+    "addressSource": "מקור (לא מאומת במלואו): citymarket-shops.co.il price-file portal"
   },
   {
     "id": "b-153",
@@ -2228,8 +2260,8 @@
     "chain": "ויקטורי",
     "name": "ויקטורי דימונה",
     "city": "דימונה",
-    "address": "",
-    "phone": "",
+    "address": "המלאכה 3, דימונה",
+    "phone": "074-7157220",
     "region": "דרום",
     "day": "ג",
     "dayLabel": "שלישי",
@@ -2237,7 +2269,8 @@
     "opening": "08:00",
     "pallets": 0,
     "verified": true,
-    "note": "דימונה - שלישי - דרום"
+    "note": "דימונה - שלישי - דרום",
+    "addressSource": "מקור (לא מאומת במלואו): https://www.victory.co.il/branches"
   },
   {
     "id": "b-157",
@@ -2260,16 +2293,17 @@
     "chain": "מקס סטוק",
     "name": "מקס סטוק דימונה",
     "city": "דימונה",
-    "address": "",
+    "address": "גולדה מאיר 20, דמרי סנטר, דימונה",
     "phone": "",
     "region": "דרום",
     "day": "ג",
     "dayLabel": "שלישי",
     "priority": 0,
-    "opening": "08:00",
+    "opening": "08:30",
     "pallets": 0,
     "verified": true,
-    "note": "דימונה - שלישי - דרום"
+    "note": "דימונה - שלישי - דרום",
+    "addressSource": "מקור: https://www.maxstock.co.il/maxshops/"
   },
   {
     "id": "b-197",
@@ -2484,16 +2518,17 @@
     "chain": "מקס סטוק",
     "name": "מקס סטוק נתיבות",
     "city": "נתיבות",
-    "address": "",
+    "address": "יוסף סמילו 10, נתיבות",
     "phone": "",
     "region": "דרום",
     "day": "ג",
     "dayLabel": "שלישי",
     "priority": 0,
-    "opening": "08:00",
+    "opening": "08:30",
     "pallets": 0,
     "verified": true,
-    "note": "נתיבות - שלישי - דרום"
+    "note": "נתיבות - שלישי - דרום",
+    "addressSource": "מקור: https://www.maxstock.co.il/maxshops/"
   },
   {
     "id": "b-191",
@@ -2612,16 +2647,17 @@
     "chain": "מקס סטוק",
     "name": "מקס סטוק קרית גת",
     "city": "קרית גת",
-    "address": "",
+    "address": "דרך הדרום 20, קרית גת",
     "phone": "",
     "region": "דרום",
     "day": "ג",
     "dayLabel": "שלישי",
     "priority": 0,
-    "opening": "08:00",
+    "opening": "09:00",
     "pallets": 0,
     "verified": true,
-    "note": "קרית גת - שלישי - דרום"
+    "note": "קרית גת - שלישי - דרום",
+    "addressSource": "מקור: https://www.maxstock.co.il/maxshops/"
   },
   {
     "id": "b-183",
@@ -2724,32 +2760,34 @@
     "chain": "ביג סטוק",
     "name": "ביג סטוק שדרות",
     "city": "שדרות",
-    "address": "",
+    "address": "מתחם מול 7 (מנחם בגין 1), שדרות",
     "phone": "",
     "region": "דרום",
     "day": "ג",
     "dayLabel": "שלישי",
     "priority": 0,
-    "opening": "08:00",
+    "opening": "09:00",
     "pallets": 0,
     "verified": true,
-    "note": "שדרות - שלישי - דרום"
+    "note": "שדרות - שלישי - דרום",
+    "addressSource": "מקור (לא מאומת במלואו): https://bigstock.co.il/?page_id=636 ; openinghours.co.il"
   },
   {
     "id": "b-174",
     "chain": "ויקטורי",
     "name": "ויקטורי שדרות",
     "city": "שדרות",
-    "address": "",
-    "phone": "",
+    "address": "שמעת הפלדה 3, שדרות",
+    "phone": "074-7157206",
     "region": "דרום",
     "day": "ג",
     "dayLabel": "שלישי",
     "priority": 0,
-    "opening": "08:00",
+    "opening": "07:00",
     "pallets": 0,
     "verified": true,
-    "note": "שדרות - שלישי - דרום"
+    "note": "שדרות - שלישי - דרום",
+    "addressSource": "מקור (לא מאומת במלואו): https://www.victory.co.il/branches"
   },
   {
     "id": "b-171",
@@ -2772,16 +2810,17 @@
     "chain": "מקס סטוק",
     "name": "מקס סטוק שדרות",
     "city": "שדרות",
-    "address": "",
+    "address": "קופנהגן 1, שדרות",
     "phone": "",
     "region": "דרום",
     "day": "ג",
     "dayLabel": "שלישי",
     "priority": 0,
-    "opening": "08:00",
+    "opening": "09:00",
     "pallets": 0,
     "verified": true,
-    "note": "שדרות - שלישי - דרום"
+    "note": "שדרות - שלישי - דרום",
+    "addressSource": "מקור: https://www.maxstock.co.il/maxshops/"
   },
   {
     "id": "b-221",
@@ -2836,16 +2875,17 @@
     "chain": "גוד פארם",
     "name": "גוד פארם בית שמש",
     "city": "בית שמש",
-    "address": "",
+    "address": "יגאל אלון 6, בית שמש",
     "phone": "",
     "region": "מרכז עמוק",
     "day": "ד",
     "dayLabel": "רביעי",
     "priority": 0,
-    "opening": "08:00",
+    "opening": "09:00",
     "pallets": 0,
     "verified": true,
-    "note": "בית שמש - רביעי - מרכז עמוק"
+    "note": "בית שמש - רביעי - מרכז עמוק",
+    "addressSource": "מקור: goodpharm.co.il (South branch list)"
   },
   {
     "id": "b-211",
@@ -2868,16 +2908,17 @@
     "chain": "מקס סטוק",
     "name": "מקס סטוק בית שמש",
     "city": "בית שמש",
-    "address": "",
+    "address": "מורדי הגטאות 6, קניון נעימי, בית שמש",
     "phone": "",
     "region": "מרכז עמוק",
     "day": "ד",
     "dayLabel": "רביעי",
     "priority": 0,
-    "opening": "08:00",
+    "opening": "09:00",
     "pallets": 0,
     "verified": true,
-    "note": "בית שמש - רביעי - מרכז עמוק"
+    "note": "בית שמש - רביעי - מרכז עמוק",
+    "addressSource": "מקור: https://www.maxstock.co.il/maxshops/"
   },
   {
     "id": "b-227",
@@ -2980,16 +3021,17 @@
     "chain": "ביג סטוק",
     "name": "ביג סטוק ירושלים",
     "city": "ירושלים",
-    "address": "",
+    "address": "יד חרוצים 22, ירושלים",
     "phone": "",
     "region": "מרכז עמוק",
     "day": "ד",
     "dayLabel": "רביעי",
     "priority": 0,
-    "opening": "08:00",
+    "opening": "08:30",
     "pallets": 0,
     "verified": true,
-    "note": "ירושלים - רביעי - מרכז עמוק"
+    "note": "ירושלים - רביעי - מרכז עמוק",
+    "addressSource": "מקור (לא מאומת במלואו): https://bigstock.co.il/?page_id=636"
   },
   {
     "id": "b-206",
@@ -3124,16 +3166,17 @@
     "chain": "מקס סטוק",
     "name": "מקס סטוק מודיעין",
     "city": "מודיעין",
-    "address": "",
+    "address": "שדרות המלאכות 125, ישפרו סנטר, מודיעין",
     "phone": "",
     "region": "מרכז עמוק",
     "day": "ד",
     "dayLabel": "רביעי",
     "priority": 0,
-    "opening": "08:00",
+    "opening": "09:00",
     "pallets": 0,
     "verified": true,
-    "note": "מודיעין - רביעי - מרכז עמוק"
+    "note": "מודיעין - רביעי - מרכז עמוק",
+    "addressSource": "מקור: https://www.maxstock.co.il/maxshops/"
   },
   {
     "id": "b-215",
@@ -3220,16 +3263,17 @@
     "chain": "מקס סטוק",
     "name": "מקס סטוק צפת",
     "city": "צפת",
-    "address": "",
+    "address": "איזור תעשייה דרומי, צפת",
     "phone": "",
     "region": "צפון",
     "day": "ה",
     "dayLabel": "חמישי",
     "priority": 2,
-    "opening": "08:00",
+    "opening": "08:30",
     "pallets": 0,
     "verified": true,
-    "note": "צפת - חמישי"
+    "note": "צפת - חמישי",
+    "addressSource": "מקור (לא מאומת במלואו): https://www.maxstock.co.il/maxshops/"
   },
   {
     "id": "b-004",
@@ -3268,8 +3312,8 @@
     "chain": "זול סטוק",
     "name": "זול סטוק מעלות",
     "city": "מעלות",
-    "address": "",
-    "phone": "",
+    "address": "דרך האלוף עוזי נרקיס 1, מעלות-תרשיחא",
+    "phone": "072-2211988",
     "region": "צפון",
     "day": "ה",
     "dayLabel": "חמישי",
@@ -3277,23 +3321,25 @@
     "opening": "07:30",
     "pallets": 0,
     "verified": true,
-    "note": "חריג מוקדם - פתיחה 7:30 - אישור חריג מוקדם"
+    "note": "חריג מוקדם - פתיחה 7:30 - אישור חריג מוקדם",
+    "addressSource": "מקור: https://www.d.co.il/80236194/20760/"
   },
   {
     "id": "b-007",
     "chain": "מקס סטוק",
     "name": "מקס סטוק מעלות",
     "city": "מעלות",
-    "address": "",
+    "address": "צומת מעיליא, עאסי סנטר, מעלות",
     "phone": "",
     "region": "צפון",
     "day": "ה",
     "dayLabel": "חמישי",
     "priority": 11,
-    "opening": "08:00",
+    "opening": "08:30",
     "pallets": 0,
     "verified": true,
-    "note": "מעלות - חמישי"
+    "note": "מעלות - חמישי",
+    "addressSource": "מקור (לא מאומת במלואו): https://www.maxstock.co.il/maxshops/"
   },
   {
     "id": "b-008",
@@ -3444,16 +3490,17 @@
     "chain": "מקס סטוק",
     "name": "מקס סטוק חדרה",
     "city": "חדרה",
-    "address": "",
+    "address": "צה\"ל 35, מתחם מיקס, חדרה",
     "phone": "",
     "region": "שרון",
     "day": "ה",
     "dayLabel": "חמישי",
     "priority": 21,
-    "opening": "08:00",
+    "opening": "09:00",
     "pallets": 0,
     "verified": true,
-    "note": "חדרה - חמישי - שרון"
+    "note": "חדרה - חמישי - שרון",
+    "addressSource": "מקור: https://www.maxstock.co.il/maxshops/"
   },
   {
     "id": "b-012",
@@ -3556,16 +3603,17 @@
     "chain": "ביג סטוק",
     "name": "ביג סטוק נתניה",
     "city": "נתניה",
-    "address": "",
+    "address": "גיבורי ישראל 5, נתניה",
     "phone": "",
     "region": "שרון",
     "day": "ה",
     "dayLabel": "חמישי",
     "priority": 22,
-    "opening": "08:00",
+    "opening": "09:00",
     "pallets": 0,
     "verified": true,
-    "note": "נתניה - חמישי - שרון"
+    "note": "נתניה - חמישי - שרון",
+    "addressSource": "מקור (לא מאומת במלואו): https://bigstock.co.il/?page_id=636 ; openinghours.co.il"
   },
   {
     "id": "b-019",

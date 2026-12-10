@@ -993,14 +993,10 @@ function MainApp() {
 
   const [waRawText, setWaRawText] = useState('');
   const [orderBranchInput, setOrderBranchInput] = useState('');
-  const [pickedBranchId, setPickedBranchId] = useState<string | null>(null);
-  const [orderChain, setOrderChain] = useState('');
   const [orderCityInput, setOrderCityInput] = useState('');
   const [orderPalletsInput, setOrderPalletsInput] = useState<number>(1);
-  const [orderHasReturns, setOrderHasReturns] = useState<boolean>(false);
-  const [orderReturnsNote, setOrderReturnsNote] = useState('');
-  const [orderNoteInput, setOrderNoteInput] = useState('');
   const [lastAssignedMsg, setLastAssignedMsg] = useState('');
+  const [lastAdded, setLastAdded] = useState<{ orderId: string; branchId: string } | null>(null);
 
   const [departureTime, setDepartureTime] = useState<string>('04:30');
   const [onlyActiveToday, setOnlyActiveToday] = useState<boolean>(true);
@@ -1351,18 +1347,10 @@ function MainApp() {
       `✅ נקלטו ושובצו ${newOrdersToAdd.length} הזמנות מהוואטסאפ אוטומטית לטבלת ראשון–חמישי!`
     );
     setWaRawText('');
+    setLastAdded(null);
   }
 
-  const matchedOrderBranch = useMemo(() => {
-    if (pickedBranchId) return branches.find((b) => b.id === pickedBranchId) || null;
-    const bName = orderBranchInput.trim();
-    const bCity = orderCityInput.trim();
-    if (!bName) return null;
-    return (
-      branches.find((b) => b.name.trim() === bName && (!bCity || b.city.trim() === bCity)) || null
-    );
-  }, [pickedBranchId, orderBranchInput, orderCityInput, branches]);
-
+  // Quick add: type a chain and a city, tap a branch, and the order lands on that branch's fixed day.
   const orderChains = useMemo(() => {
     const c: Record<string, number> = {};
     branches.forEach((b) => {
@@ -1372,61 +1360,41 @@ function MainApp() {
   }, [branches]);
 
   const orderResults = useMemo(() => {
-    const q = orderBranchInput.trim();
-    if (pickedBranchId || (!q && !orderChain)) return [];
-    const toks = q.split(/\s+/).filter(Boolean);
+    const chainToks = orderBranchInput.trim().split(/\s+/).filter(Boolean);
+    const cityToks = orderCityInput.trim().split(/\s+/).filter(Boolean);
+    if (chainToks.length === 0 && cityToks.length === 0) return [];
     return branches
       .filter((b) => {
-        if (orderChain && b.chain !== orderChain) return false;
-        const hay = `${b.name} ${b.chain} ${b.city} ${b.address || ''}`;
-        return toks.every((t) => hay.includes(t));
+        const chainHay = `${b.chain} ${b.name}`;
+        const cityHay = `${b.city} ${b.address || ''} ${b.name}`;
+        return chainToks.every((t) => chainHay.includes(t)) && cityToks.every((t) => cityHay.includes(t));
       })
       .sort((a, b) => a.city.localeCompare(b.city, 'he') || a.name.localeCompare(b.name, 'he'));
-  }, [orderBranchInput, orderChain, pickedBranchId, branches]);
+  }, [orderBranchInput, orderCityInput, branches]);
 
-  function pickOrderBranch(b: Branch) {
-    setPickedBranchId(b.id);
-    setOrderBranchInput(b.name);
-    setOrderCityInput(b.city);
-    if (b.hasReturns) {
-      setOrderHasReturns(true);
-      setOrderReturnsNote(b.returnsNote || '');
-    }
-  }
+  const openOrderDayByBranch = useMemo(() => {
+    const m: Record<string, DayCode> = {};
+    weeklyOrders.forEach((o) => {
+      if (!o.delivered && !o.status) m[o.branchId] = o.day;
+    });
+    return m;
+  }, [weeklyOrders]);
 
-  function handleOrderBranchChange(val: string) {
-    setOrderBranchInput(val);
-    const exact = branches.find((b) => b.name === val.trim());
-    if (exact) {
-      setOrderCityInput(exact.city);
-      if (exact.hasReturns) {
-        setOrderHasReturns(true);
-        setOrderReturnsNote(exact.returnsNote || '');
-      }
-    }
-  }
+  function addOrderFor(existing: Branch | null) {
+    const rawChain = orderBranchInput.trim();
+    const rawCity = (existing?.city || orderCityInput).trim();
+    if (!existing && (!rawChain || !rawCity)) return;
 
-  function handleAddIncomingOrder(e: React.FormEvent) {
-    e.preventDefault();
-    const rawBranch = orderBranchInput.trim();
-    const rawCity = (orderCityInput.trim() || matchedOrderBranch?.city || '').trim();
-    if (!rawBranch || !rawCity) return;
-
-    let targetBranch = matchedOrderBranch;
+    let targetBranch: Branch;
     let assignedDay: DayCode;
 
-    if (targetBranch) {
-      assignedDay = orderDayFor(targetBranch);
+    if (existing) {
+      targetBranch = existing;
+      assignedDay = orderDayFor(existing);
       setBranches((prev) =>
         prev.map((b) =>
-          b.id === targetBranch!.id
-            ? {
-                ...b,
-                activeToday: true,
-                pallets: orderPalletsInput,
-                hasReturns: orderHasReturns ? true : b.hasReturns,
-                returnsNote: orderReturnsNote.trim() || b.returnsNote,
-              }
+          b.id === existing.id
+            ? { ...b, activeToday: true, pallets: (openOrderDayByBranch[b.id] ? b.pallets || 0 : 0) + orderPalletsInput }
             : b
         )
       );
@@ -1435,8 +1403,8 @@ function MainApp() {
       assignedDay = orderDayFor({ city: rawCity, day: homeDay });
       const newBranch: Branch = {
         id: `b-auto-${Date.now()}`,
-        chain: rawBranch.split(' ')[0] || 'כללי',
-        name: rawBranch,
+        chain: rawChain.split(' ')[0] || 'כללי',
+        name: `${rawChain} ${rawCity}`,
         city: rawCity,
         address: '',
         phone: '',
@@ -1453,13 +1421,13 @@ function MainApp() {
         priority: 0,
         opening: '08:00',
         pallets: orderPalletsInput,
-        verified: true,
-        note: orderNoteInput.trim(),
+        verified: false,
+        note: '',
         earlyDropoff: false,
         requiresEuroPallet: false,
         needsMerchandiser: false,
-        hasReturns: orderHasReturns,
-        returnsNote: orderReturnsNote.trim(),
+        hasReturns: false,
+        returnsNote: '',
         activeToday: true,
         delivered: false,
       };
@@ -1474,25 +1442,34 @@ function MainApp() {
       city: targetBranch.city,
       day: assignedDay,
       pallets: orderPalletsInput,
-      hasReturns: orderHasReturns,
-      returnsNote: orderReturnsNote.trim() || targetBranch.returnsNote || '',
-      orderNote: orderNoteInput.trim(),
+      hasReturns: !!targetBranch.hasReturns,
+      returnsNote: targetBranch.returnsNote || '',
+      orderNote: '',
       delivered: false,
     };
 
     setWeeklyOrders((prev) => [newOrder, ...prev]);
+    setLastAdded({ orderId: newOrder.id, branchId: targetBranch.id });
     setLastAssignedMsg(
-      `✅ שובץ אוטומטית ליום ${DAY_SHORT_LABELS[assignedDay]} (${assignedDay}׳): ${targetBranch.name} • ${orderPalletsInput} משטחים`
+      `✅ ${targetBranch.name} נכנס ליום ${DAY_SHORT_LABELS[assignedDay]} • ${orderPalletsInput} משטחים`
     );
+    handleDayChange(assignedDay);
 
-    setOrderBranchInput('');
-    setPickedBranchId(null);
-    setOrderChain('');
+    // keep the chain so the next branch of the same chain is one tap away
     setOrderCityInput('');
     setOrderPalletsInput(1);
-    setOrderHasReturns(false);
-    setOrderReturnsNote('');
-    setOrderNoteInput('');
+  }
+
+  function undoLastAdded() {
+    if (!lastAdded) return;
+    removeWeeklyOrder(lastAdded.orderId, lastAdded.branchId);
+    setLastAdded(null);
+    setLastAssignedMsg('בוטל');
+  }
+
+  function handleAddIncomingOrder(e: React.FormEvent) {
+    e.preventDefault();
+    if (orderResults.length === 1) addOrderFor(orderResults[0]);
   }
 
   function applyZonePlan() {
@@ -2371,34 +2348,34 @@ function MainApp() {
         {tab === 'weekly' && (
           <div>
             <form className="card quick-add" onSubmit={handleAddIncomingOrder}>
-              <div className="qa-row">
+              <div className="qa-row qa-two">
                 <input
                   value={orderBranchInput}
-                  onChange={(e) => {
-                    setOrderBranchInput(e.target.value);
-                    setPickedBranchId(null);
-                    setOrderCityInput('');
-                  }}
-                  placeholder="חפש: רשת, עיר או כתובת…"
+                  onChange={(e) => setOrderBranchInput(e.target.value)}
+                  placeholder="רשת"
                   autoComplete="off"
+                  enterKeyHint="next"
                 />
-                <div className="stepper">
+                <input
+                  value={orderCityInput}
+                  onChange={(e) => setOrderCityInput(e.target.value)}
+                  placeholder="עיר"
+                  autoComplete="off"
+                  enterKeyHint="search"
+                />
+                <div className="stepper" aria-label="משטחים">
                   <button type="button" onClick={() => setOrderPalletsInput(Math.max(1, orderPalletsInput - 1))}>−</button>
                   <b>{orderPalletsInput}</b>
                   <button type="button" onClick={() => setOrderPalletsInput(orderPalletsInput + 1)}>+</button>
                 </div>
-                <button type="submit" className="btn btn-gold">הוסף</button>
               </div>
               <div className="qa-chains">
                 {orderChains.map((c) => (
                   <button
                     key={c}
                     type="button"
-                    className={`chip ${orderChain === c ? 'on' : ''}`}
-                    onClick={() => {
-                      setOrderChain(orderChain === c ? '' : c);
-                      setPickedBranchId(null);
-                    }}
+                    className={`chip ${orderBranchInput.trim() === c ? 'on' : ''}`}
+                    onClick={() => setOrderBranchInput(orderBranchInput.trim() === c ? '' : c)}
                   >
                     {c}
                   </button>
@@ -2406,34 +2383,39 @@ function MainApp() {
               </div>
               {orderResults.length > 0 && (
                 <div className="qa-results">
-                  <div className="qa-count">{orderResults.length} סניפים — בחר אחד</div>
+                  <div className="qa-count">{orderResults.length} סניפים. לחיצה על סניף מכניסה אותו ללוח עם {orderPalletsInput} משטחים</div>
                   {orderResults.slice(0, 60).map((b) => (
-                    <button key={b.id} type="button" className="qa-item" onClick={() => pickOrderBranch(b)}>
+                    <button key={b.id} type="button" className="qa-item" onClick={() => addOrderFor(b)}>
                       <b>{b.name}</b>
-                      <span>{b.city}{b.address ? ` • ${b.address}` : ''}</span>
+                      <span>
+                        {b.city}
+                        {b.address ? ` • ${b.address}` : ''}
+                        {openOrderDayByBranch[b.id] ? ` • כבר בלוח ביום ${DAY_SHORT_LABELS[openOrderDayByBranch[b.id]]}` : ''}
+                      </span>
                       <em>{DAY_SHORT_LABELS[orderDayFor(b)]}</em>
                     </button>
                   ))}
-                  {orderResults.length > 60 && <div className="qa-count">מוצגים 60 — הקלד עיר לצמצום</div>}
+                  {orderResults.length > 60 && <div className="qa-count">מוצגים 60. כתוב עיר כדי לצמצם</div>}
                 </div>
               )}
-              {matchedOrderBranch ? (
+              {orderResults.length === 0 && orderBranchInput.trim() && orderCityInput.trim() && (
                 <div className="qa-hint">
-                  ישובץ ליום <b>{DAY_SHORT_LABELS[orderDayFor(matchedOrderBranch)]}</b> • {ZONES.find((z) => z.id === zoneOfBranch(matchedOrderBranch))?.label}
+                  לא מצאתי סניף כזה.{' '}
+                  <button type="button" className="btn btn-xs" onClick={() => addOrderFor(null)}>
+                    הוסף סניף חדש: {orderBranchInput.trim()} {orderCityInput.trim()}
+                  </button>
                 </div>
-              ) : (
-                orderBranchInput.trim().length > 1 && (
-                  <div className="qa-hint">
-                    סניף חדש: כתוב גם עיר ואשבץ ליום לפי האזור
-                    <input
-                      value={orderCityInput}
-                      onChange={(e) => setOrderCityInput(e.target.value)}
-                      placeholder="עיר"
-                    />
-                  </div>
-                )
               )}
-              {lastAssignedMsg && <div className="assigned-toast">{lastAssignedMsg}</div>}
+              {lastAssignedMsg && (
+                <div className="assigned-toast">
+                  {lastAssignedMsg}
+                  {lastAdded && (
+                    <button type="button" className="btn btn-xs qa-undo" onClick={undoLastAdded}>
+                      בטל
+                    </button>
+                  )}
+                </div>
+              )}
             </form>
 
             <div className="card zone-matrix">

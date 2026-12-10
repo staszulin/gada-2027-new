@@ -1455,3 +1455,10 @@ nav button{font-size:13.5px;padding:12px 2px;white-space:nowrap}
 .rep-line.rep-failed small{color:var(--bad)}
 .rep-text{white-space:pre-wrap;background:var(--s2);border:1px solid var(--line);border-radius:12px;padding:10px;color:#cfd6e4;font-family:inherit;font-size:14px;margin:12px 0}
 .toast-inline{margin-top:8px;color:var(--ok);text-align:center;font-weight:600}
+
+/* quick add: chain + city */
+.qa-two{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:center}
+.qa-two input{min-width:0}
+.assigned-toast{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.qa-undo{flex:none}
+@media (max-width:420px){.qa-two{grid-template-columns:1fr 1fr}.qa-two .stepper{grid-column:1/-1;justify-self:start}}

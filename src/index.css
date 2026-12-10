@@ -975,3 +975,122 @@ table {
 .branch-item {
   overflow-wrap: anywhere;
 }
+
+/* ---------- map ---------- */
+.route-map {
+  border-radius: 12px;
+  overflow: hidden;
+  background: #e8eef7;
+  border: 1px solid var(--line);
+}
+.route-map svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 460px;
+}
+.map-land {
+  fill: #fdfbf3;
+  stroke: #b9c4d6;
+  stroke-width: 0.6;
+}
+.map-line {
+  fill: none;
+  stroke: #d4af37;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  stroke-dasharray: 1.2 0.8;
+}
+.map-home {
+  fill: #d4af37;
+  stroke: #0a1a3a;
+  stroke-width: 0.5;
+}
+.map-dot {
+  stroke: #fff;
+  stroke-width: 0.4;
+}
+.map-num {
+  fill: #fff;
+  font-weight: 800;
+}
+.map-text {
+  fill: #0a1a3a;
+  font-weight: 800;
+  paint-order: stroke;
+  stroke: #fff;
+  stroke-width: 0.6;
+}
+.map-caption {
+  padding: 8px 12px;
+  background: #fff;
+  font-size: 13px;
+  color: var(--muted);
+  min-height: 38px;
+}
+.map-legend {
+  margin: 6px 0 10px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+/* ---------- order move / postpone ---------- */
+.order-move-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+.order-day-select {
+  width: auto;
+  margin: 0;
+  padding: 4px 8px;
+  min-height: 44px;
+  font-size: 13px;
+}
+.postpone-box {
+  margin-top: 6px;
+  padding: 8px;
+  border-radius: 10px;
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+}
+.postpone-err {
+  margin: 4px 0;
+  color: #b91c1c;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.leaflet-host {
+  width: 100%;
+  height: 380px;
+  direction: ltr;
+}
+.lf-pin-wrap {
+  background: transparent;
+  border: 0;
+}
+.lf-pin {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+  color: #fff;
+  font-weight: 800;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.lf-pin.lf-small {
+  width: 14px;
+  height: 14px;
+}
+.lf-pin.lf-home {
+  width: 34px;
+  height: 34px;
+  background: #d4af37;
+  font-size: 16px;
+}

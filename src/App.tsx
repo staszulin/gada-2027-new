@@ -1,4 +1,6 @@
 import React, { Component, useEffect, useMemo, useState } from 'react';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
 import branchesData from './branches.json';
 import './index.css';
 
@@ -40,6 +42,7 @@ export type WeeklyOrder = {
   returnsNote: string;
   orderNote: string;
   delivered: boolean;
+  dueDate?: string;
 };
 
 type ParsedWaLine = {
@@ -530,6 +533,202 @@ function buildSmartRoute(
   return { ordered, startReason, endReason, totalKm };
 }
 
+
+const ISRAEL_OUTLINE: [number, number][] = [
+  [35.10, 33.09], [35.40, 33.08], [35.57, 33.27], [35.82, 33.28], [35.85, 32.99], [35.75, 32.75],
+  [35.57, 32.70], [35.55, 32.40], [35.50, 31.80], [35.47, 31.50], [35.40, 31.00], [35.25, 30.30],
+  [35.05, 29.80], [34.95, 29.55], [34.89, 29.49], [34.70, 30.00], [34.62, 30.40], [34.50, 30.95],
+  [34.27, 31.22], [34.45, 31.45], [34.57, 31.60], [34.65, 31.80], [34.75, 32.05], [34.85, 32.45],
+  [34.95, 32.82], [35.02, 32.85], [35.07, 32.95],
+];
+
+type MapPoint = { id: string; label: string; city: string; color: string; num?: number };
+
+function SchematicMap({ points, showLine }: { points: MapPoint[]; showLine: boolean }) {
+  const [active, setActive] = useState<string>('');
+  const lat0 = 31.5;
+  const k = 100;
+  const proj = (lat: number, lon: number): [number, number] => [
+    lon * Math.cos((lat0 * Math.PI) / 180) * k,
+    -lat * k,
+  ];
+
+  const placed = points.map((pt, idx) => {
+    const [lat, lon] = getCoords(pt.city);
+    const dup = points.slice(0, idx).filter((o) => o.city === pt.city).length;
+    const angle = dup * 2.4;
+    const off = dup === 0 ? 0 : 0.012 + dup * 0.004;
+    const [x, y] = proj(lat + Math.sin(angle) * off, lon + Math.cos(angle) * off);
+    return { ...pt, x, y };
+  });
+  const home = proj(32.992, 35.691);
+  const all = [...placed.map((p) => [p.x, p.y]), home];
+  const xs = all.map((a) => a[0]);
+  const ys = all.map((a) => a[1]);
+  const pad = 25;
+  let minX = Math.min(...xs) - pad;
+  let maxX = Math.max(...xs) + pad;
+  let minY = Math.min(...ys) - pad;
+  let maxY = Math.max(...ys) + pad;
+  const minSpan = 120;
+  if (maxX - minX < minSpan) {
+    const c = (maxX + minX) / 2;
+    minX = c - minSpan / 2;
+    maxX = c + minSpan / 2;
+  }
+  if (maxY - minY < minSpan) {
+    const c = (maxY + minY) / 2;
+    minY = c - minSpan / 2;
+    maxY = c + minSpan / 2;
+  }
+  const w = maxX - minX;
+  const h = maxY - minY;
+  const r = Math.max(w, h) / 70;
+  const outline = ISRAEL_OUTLINE.map(([lon, lat]) => proj(lat, lon).join(',')).join(' ');
+  const linePts = showLine
+    ? [home, ...placed.map((p) => [p.x, p.y] as [number, number]), home].map((a) => a.join(',')).join(' ')
+    : '';
+  const activePoint = placed.find((p) => p.id === active);
+
+  return (
+    <div className="route-map">
+      <svg
+        viewBox={`${minX} ${minY} ${w} ${h}`}
+        role="img"
+        aria-label="מפת תחנות"
+        preserveAspectRatio="xMidYMid meet"
+      >
+        <polygon points={outline} className="map-land" />
+        {showLine && <polyline points={linePts} className="map-line" style={{ strokeWidth: r * 0.35 }} />}
+        <g>
+          <circle cx={home[0]} cy={home[1]} r={r * 1.5} className="map-home" />
+          <text x={home[0]} y={home[1] - r * 2} className="map-text" style={{ fontSize: r * 1.7 }} textAnchor="middle">
+            קצרין
+          </text>
+        </g>
+        {placed.map((p) => (
+          <g key={p.id} onClick={() => setActive(p.id === active ? '' : p.id)} style={{ cursor: 'pointer' }}>
+            <circle cx={p.x} cy={p.y} r={r * (p.num ? 1.5 : 0.9)} fill={p.color} className="map-dot" />
+            {p.num ? (
+              <text x={p.x} y={p.y + r * 0.55} className="map-num" style={{ fontSize: r * 1.5 }} textAnchor="middle">
+                {p.num}
+              </text>
+            ) : null}
+          </g>
+        ))}
+      </svg>
+      <div className="map-caption">
+        {activePoint ? (
+          <b>
+            {activePoint.num ? `${activePoint.num}. ` : ''}
+            {activePoint.label} ({activePoint.city})
+          </b>
+        ) : (
+          <span>לחץ על נקודה כדי לראות את שם הסניף. תרשים סכמטי, לא מפה מדויקת.</span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+
+function LeafletMap({
+  points,
+  showLine,
+  onFail,
+}: {
+  points: MapPoint[];
+  showLine: boolean;
+  onFail: () => void;
+}) {
+  const hostRef = React.useRef<HTMLDivElement | null>(null);
+  const mapRef = React.useRef<L.Map | null>(null);
+  const layerRef = React.useRef<L.LayerGroup | null>(null);
+  const loadedRef = React.useRef<boolean>(false);
+  const errorsRef = React.useRef<number>(0);
+
+  useEffect(() => {
+    if (!hostRef.current || mapRef.current) return;
+    const map = L.map(hostRef.current, { zoomControl: true, attributionControl: true }).setView([32.5, 35.2], 8);
+    const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 18,
+      attribution: '© OpenStreetMap',
+    });
+    tiles.on('tileload', () => {
+      loadedRef.current = true;
+    });
+    tiles.on('tileerror', () => {
+      errorsRef.current += 1;
+      if (!loadedRef.current && errorsRef.current >= 3) onFail();
+    });
+    tiles.addTo(map);
+    const sat = L.tileLayer(
+      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      { maxZoom: 18, attribution: 'Imagery © Esri' }
+    );
+    L.control.layers({ 'מפה': tiles, 'לוויין': sat }, undefined, { position: 'topleft' }).addTo(map);
+    layerRef.current = L.layerGroup().addTo(map);
+    mapRef.current = map;
+    return () => {
+      map.remove();
+      mapRef.current = null;
+      layerRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const layer = layerRef.current;
+    if (!map || !layer) return;
+    layer.clearLayers();
+    const home: [number, number] = [32.992, 35.691];
+    const latlngs: [number, number][] = [home];
+    L.marker(home, {
+      icon: L.divIcon({ className: 'lf-pin-wrap', html: '<div class="lf-pin lf-home">🏠</div>', iconSize: [34, 34] }),
+    })
+      .bindTooltip('קצרין (בסיס)')
+      .addTo(layer);
+    points.forEach((pt, idx) => {
+      const [lat, lon] = getCoords(pt.city);
+      const dup = points.slice(0, idx).filter((o) => o.city === pt.city).length;
+      const angle = dup * 2.4;
+      const off = dup === 0 ? 0 : 0.006 + dup * 0.002;
+      const ll: [number, number] = [lat + Math.sin(angle) * off, lon + Math.cos(angle) * off];
+      latlngs.push(ll);
+      const label = pt.num ? String(pt.num) : '';
+      const cls = pt.num ? 'lf-pin' : 'lf-pin lf-small';
+      const size = pt.num ? 30 : 14;
+      L.marker(ll, {
+        icon: L.divIcon({
+          className: 'lf-pin-wrap',
+          html: `<div class="${cls}" style="background:${pt.color}">${label}</div>`,
+          iconSize: [size, size],
+        }),
+      })
+        .bindTooltip(`${pt.num ? pt.num + '. ' : ''}${pt.label} (${pt.city})`)
+        .addTo(layer);
+    });
+    if (showLine && latlngs.length > 1) {
+      L.polyline([...latlngs, home], { color: '#d4af37', weight: 4, opacity: 0.9 }).addTo(layer);
+    }
+    map.fitBounds(L.latLngBounds(latlngs), { padding: [30, 30], maxZoom: 12 });
+  }, [points, showLine]);
+
+  return <div ref={hostRef} className="leaflet-host" />;
+}
+
+function RouteMap({ points, showLine }: { points: MapPoint[]; showLine: boolean }) {
+  const [failed, setFailed] = useState<boolean>(false);
+  if (failed) return <SchematicMap points={points} showLine={showLine} />;
+  return (
+    <div className="route-map">
+      <LeafletMap points={points} showLine={showLine} onFail={() => setFailed(true)} />
+      <div className="map-caption">לחץ על נקודה כדי לראות את שם הסניף. אפשר להגדיל ולהזיז את המפה.</div>
+    </div>
+  );
+}
+
 type ErrorBoundaryProps = { children: React.ReactNode };
 type ErrorBoundaryState = { hasError: boolean; errorMsg: string };
 
@@ -588,6 +787,7 @@ function MainApp() {
                 returnsNote: String(r.returnsNote || ''),
                 orderNote: String(r.orderNote || ''),
                 delivered: Boolean(r.delivered),
+                dueDate: r.dueDate ? String(r.dueDate) : undefined,
               } as WeeklyOrder;
             });
         }
@@ -634,6 +834,10 @@ function MainApp() {
   const [pendingImport, setPendingImport] = useState<{ branches: Branch[]; orders: WeeklyOrder[] } | null>(null);
   const [pasteText, setPasteText] = useState('');
   const [confirmDelete, setConfirmDelete] = useState<boolean>(false);
+  const [postponingId, setPostponingId] = useState<string>('');
+  const [postponeDate, setPostponeDate] = useState<string>('');
+  const [postponeErr, setPostponeErr] = useState<string>('');
+  const [showBranchMap, setShowBranchMap] = useState<boolean>(false);
 
   useEffect(() => {
     try {
@@ -876,6 +1080,43 @@ function MainApp() {
     }
   }
 
+  function changeOrderDay(orderId: string, day: DayCode) {
+    setWeeklyOrders((prev) =>
+      prev.map((o) => (o.id === orderId ? { ...o, day, dueDate: undefined } : o))
+    );
+  }
+
+  function resetOrderDay(orderId: string, branchDay: DayCode) {
+    setWeeklyOrders((prev) =>
+      prev.map((o) => (o.id === orderId ? { ...o, day: branchDay, dueDate: undefined } : o))
+    );
+  }
+
+  function applyPostpone(orderId: string) {
+    if (!postponeDate) {
+      setPostponeErr('בחר תאריך');
+      return;
+    }
+    const d = new Date(`${postponeDate}T12:00:00`);
+    const dow = d.getDay();
+    if (dow === 5 || dow === 6) {
+      setPostponeErr('שישי ושבת אינם ימי חלוקה, בחר תאריך מיום ראשון עד חמישי');
+      return;
+    }
+    const map: Record<number, DayCode> = { 0: 'א', 1: 'ב', 2: 'ג', 3: 'ד', 4: 'ה' };
+    setWeeklyOrders((prev) =>
+      prev.map((o) => (o.id === orderId ? { ...o, day: map[dow], dueDate: postponeDate } : o))
+    );
+    setPostponingId('');
+    setPostponeDate('');
+    setPostponeErr('');
+  }
+
+  function formatDueDate(iso: string): string {
+    const [y, m, d] = iso.split('-');
+    return y && m && d ? `${d}/${m}` : iso;
+  }
+
   function toggleOrderDelivered(orderId: string, branchId: string) {
     setWeeklyOrders((prev) =>
       prev.map((o) => (o.id === orderId ? { ...o, delivered: !o.delivered } : o))
@@ -1090,17 +1331,19 @@ function MainApp() {
     [branches, selectedDay]
   );
 
-  const activeDayCount = useMemo(
-    () => dayBranchesAll.filter((b) => b.activeToday).length,
-    [dayBranchesAll]
+  const orderBranchIdsForDay = useMemo(
+    () => new Set(weeklyOrders.filter((o) => o.day === selectedDay).map((o) => o.branchId)),
+    [weeklyOrders, selectedDay]
   );
+
+  const activeDayCount = orderBranchIdsForDay.size;
 
   const branchesForRouting = useMemo(() => {
     if (onlyActiveToday) {
-      return dayBranchesAll.filter((b) => b.activeToday);
+      return branches.filter((b) => orderBranchIdsForDay.has(b.id));
     }
     return dayBranchesAll;
-  }, [dayBranchesAll, onlyActiveToday, activeDayCount]);
+  }, [branches, dayBranchesAll, onlyActiveToday, orderBranchIdsForDay]);
 
   const smartRoute = useMemo(
     () => buildSmartRoute(branchesForRouting, selectedDay, customStartId, customEndId),
@@ -1264,7 +1507,7 @@ function MainApp() {
 
       <nav>
         <button className={tab === 'weekly' ? 'active' : ''} onClick={() => setTab('weekly')}>
-          הזמנות
+          לוח שבועי
         </button>
         <button className={tab === 'route' ? 'active' : ''} onClick={() => setTab('route')}>
           מסלול
@@ -1783,11 +2026,72 @@ function MainApp() {
                                       )}
                                     </div>
 
+                                    {ord.dueDate && (
+                                      <div className="tag tag-end" style={{ marginTop: 4 }}>
+                                        📅 נדחה לתאריך {formatDueDate(ord.dueDate)}
+                                      </div>
+                                    )}
+                                    {branchInfo && branchInfo.day !== ord.day && !ord.dueDate && (
+                                      <div className="tag tag-start" style={{ marginTop: 4 }}>
+                                        הועבר (יום קבוע: {DAY_SHORT_LABELS[branchInfo.day]})
+                                      </div>
+                                    )}
                                     {ord.returnsNote && (
                                       <div className="mini-note">🔄 {ord.returnsNote}</div>
                                     )}
                                     {ord.orderNote && (
                                       <div className="mini-note">📝 {ord.orderNote}</div>
+                                    )}
+
+                                    <div className="order-move-row">
+                                      <select
+                                        className="order-day-select"
+                                        aria-label="שנה יום הזמנה"
+                                        value={ord.day}
+                                        onChange={(e) => changeOrderDay(ord.id, e.target.value as DayCode)}
+                                      >
+                                        {DAYS_LIST.map((dd) => (
+                                          <option key={dd} value={dd}>
+                                            יום {DAY_SHORT_LABELS[dd]}
+                                          </option>
+                                        ))}
+                                      </select>
+                                      <button
+                                        type="button"
+                                        className="btn btn-xs"
+                                        onClick={() => {
+                                          setPostponingId(postponingId === ord.id ? '' : ord.id);
+                                          setPostponeDate(ord.dueDate || '');
+                                          setPostponeErr('');
+                                        }}
+                                      >
+                                        📅 דחה לתאריך
+                                      </button>
+                                      {branchInfo && (branchInfo.day !== ord.day || ord.dueDate) && (
+                                        <button
+                                          type="button"
+                                          className="btn btn-xs"
+                                          onClick={() => resetOrderDay(ord.id, branchInfo.day)}
+                                        >
+                                          ↩ ליום הקבוע
+                                        </button>
+                                      )}
+                                    </div>
+                                    {postponingId === ord.id && (
+                                      <div className="postpone-box">
+                                        <label>
+                                          הסניף רוצה לקבל בתאריך:
+                                          <input
+                                            type="date"
+                                            value={postponeDate}
+                                            onChange={(e) => setPostponeDate(e.target.value)}
+                                          />
+                                        </label>
+                                        {postponeErr && <div className="postpone-err">{postponeErr}</div>}
+                                        <button type="button" className="btn btn-gold btn-xs" onClick={() => applyPostpone(ord.id)}>
+                                          שמור ושבץ ליום המתאים
+                                        </button>
+                                      </div>
                                     )}
 
                                     <div className="week-order-actions">
@@ -1955,6 +2259,20 @@ function MainApp() {
               </div>
 
               {copiedRouteToast && <div className="assigned-toast">{copiedRouteToast}</div>}
+            </div>
+
+            <div className="card">
+              <h2>🗺️ מפת הקו</h2>
+              <RouteMap
+                showLine
+                points={stopsWithEta.map(({ branch: b }, idx) => ({
+                  id: b.id,
+                  label: b.name,
+                  city: b.city,
+                  num: idx + 1,
+                  color: b.requiresEuroPallet ? '#dc2626' : b.earlyDropoff ? '#16a34a' : '#0a1a3a',
+                }))}
+              />
             </div>
 
             <div className="card">
@@ -2163,6 +2481,28 @@ function MainApp() {
               </button>
             </div>
 
+            <button type="button" className="btn btn-sm" style={{ marginBottom: 8 }} onClick={() => setShowBranchMap((v) => !v)}>
+              {showBranchMap ? 'הסתר מפה' : '🗺️ הצג את הסניפים על המפה'}
+            </button>
+            {showBranchMap && (
+              <RouteMap
+                showLine={false}
+                points={filteredBranches.map((b) => ({
+                  id: b.id,
+                  label: b.name,
+                  city: b.city,
+                  color:
+                    { 'א': '#2563eb', 'ב': '#16a34a', 'ג': '#d97706', 'ד': '#7c3aed', 'ה': '#dc2626' }[b.day] || '#0a1a3a',
+                }))}
+              />
+            )}
+            {showBranchMap && (
+              <div className="map-legend">
+                <span style={{ color: '#2563eb' }}>● ראשון</span> <span style={{ color: '#16a34a' }}>● שני</span>{' '}
+                <span style={{ color: '#d97706' }}>● שלישי</span> <span style={{ color: '#7c3aed' }}>● רביעי</span>{' '}
+                <span style={{ color: '#dc2626' }}>● חמישי</span>
+              </div>
+            )}
             <p style={{ fontSize: 13, color: '#475569' }}>
               מציג {filteredBranches.length} סניפים • כל לחיצה נשמרת אוטומטית בזיכרון
             </p>

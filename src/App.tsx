@@ -224,8 +224,61 @@ function loadInitialBranches(): Branch[] {
   return rawSource.map((item, i) => normalizeBranch(item as Record<string, unknown>, i));
 }
 
+const EXTRA_CITY_COORDS: Record<string, [number, number]> = {
+  'אום אל פחם': [32.517, 35.153], 'אור עקיבא': [32.507, 34.92], 'אורנית': [32.125, 34.994],
+  'אילת': [29.557, 34.952], 'אלבטוף': [32.86, 35.31], 'אלעד': [32.052, 34.951],
+  'אלקנה': [32.111, 35.034], 'אריאל': [32.106, 35.17], 'באקה אל גרביה': [32.417, 35.04],
+  'באר טוביה': [31.73, 34.72], 'באר יעקב': [31.943, 34.836], 'בארות יצחק': [32.0, 34.89],
+  'בוקעתא': [33.2, 35.77], 'בית אל': [31.94, 35.22], 'בסמת טבעון': [32.74, 35.17],
+  'גדרה': [31.81, 34.78], 'גני תקווה': [32.06, 34.87], 'דאלית אל כרמל': [32.69, 35.05],
+  'דבוריה': [32.69, 35.37], 'דייר חנא': [32.86, 35.37], 'זרזיר': [32.704, 35.205],
+  'חריש': [32.46, 35.04], 'טייבה': [32.267, 34.997], 'טירה': [32.234, 34.95],
+  'יהוד': [32.03, 34.89], 'יפיע': [32.69, 35.28], 'ירכא': [32.96, 35.21],
+  'כיסרא סמיע': [32.99, 35.4], 'כפר ברא': [32.19, 34.98], 'כפר יונה': [32.316, 34.934],
+  'כפר כנא': [32.746, 35.34], 'כפר קאסם': [32.114, 34.976], 'כפר קרע': [32.5, 35.06],
+  'כפר תבור': [32.69, 35.42], 'מבקיעים': [31.82, 34.67], "מג'דל שמס": [33.27, 35.77],
+  'מגאר': [32.89, 35.4], 'נחלת יצחק': [32.07, 34.8], 'מישור אדומים': [31.79, 35.33],
+  'מעיליא': [33.02, 35.26], "סח'נין": [32.865, 35.3], 'עד הלום': [31.77, 34.66],
+  'עמק הירדן': [32.7, 35.57], 'עמק חפר': [32.35, 34.95], 'פוריידיס': [32.6, 34.93],
+  'צור יצחק': [32.22, 34.99], 'קלנסווה': [32.285, 34.985], 'קרית אונו': [32.06, 34.86],
+  'קרית אתא': [32.81, 35.11], 'קרית ביאליק': [32.84, 35.09], 'קרית גת': [31.61, 34.76],
+  'קרית טבעון': [32.72, 35.13], 'קרית ים': [32.85, 35.07], 'קרית מוצקין': [32.84, 35.08],
+  'קרית מלאכי': [31.73, 34.74], 'קרית שמונה': [33.21, 35.57], 'קרית חיים': [32.83, 35.07],
+  'קרני שומרון': [32.17, 35.1], 'רומת אל הייב': [32.86, 35.31], 'רמת ישי': [32.7, 35.17],
+  'שוהם': [31.998, 34.95], 'שער בנימין': [31.88, 35.25], 'שפיים': [32.22, 34.84],
+  'שפרעם': [32.806, 35.17], 'תל מונד': [32.255, 34.92],
+};
+
+function normCity(c: string): string {
+  return (c || '')
+    .replace(/קריית/g, 'קרית')
+    .replace(/[-־'"׳״`]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+let NORM_COORDS: Record<string, [number, number]> | null = null;
+const COORDS_CACHE: Record<string, [number, number]> = {};
+
 function getCoords(city: string): [number, number] {
-  return CITY_COORDS[(city || '').trim()] || [32.085, 34.782];
+  const hit = COORDS_CACHE[city];
+  if (hit) return hit;
+  if (!NORM_COORDS) {
+    NORM_COORDS = {};
+    Object.entries({ ...CITY_COORDS, ...EXTRA_CITY_COORDS }).forEach(([k, v]) => {
+      NORM_COORDS![normCity(k)] = v;
+    });
+  }
+  const n = normCity(city);
+  let found: [number, number] | undefined = NORM_COORDS[n];
+  if (!found) {
+    const keys = Object.keys(NORM_COORDS).sort((a, b) => b.length - a.length);
+    const k = keys.find((key) => key.length >= 3 && n.includes(key));
+    if (k) found = NORM_COORDS[k];
+  }
+  const res = found || [32.085, 34.782];
+  COORDS_CACHE[city] = res;
+  return res;
 }
 
 function calcRoadKm(cityA: string, cityB: string): number {
@@ -535,6 +588,35 @@ function buildSmartRoute(
 
   ordered.push(endStop);
 
+  // 2-opt: improve the middle of the route, keeping first and last stops fixed
+  const pathKm = (arr: Branch[]) => {
+    let k = calcRoadKm('קצרין', arr[0].city);
+    for (let i = 0; i < arr.length - 1; i++) k += calcRoadKm(arr[i].city, arr[i + 1].city);
+    return k + calcRoadKm(arr[arr.length - 1].city, 'קצרין');
+  };
+  const beforeKm = pathKm(ordered);
+  const dd = (x: Branch, y: Branch) => calcRoadKm(x.city, y.city);
+  let improved = true;
+  let guard = 0;
+  while (improved && guard < 60) {
+    improved = false;
+    guard++;
+    for (let i = 1; i < ordered.length - 2; i++) {
+      for (let j = i + 1; j < ordered.length - 1; j++) {
+        const delta =
+          dd(ordered[i - 1], ordered[j]) + dd(ordered[i], ordered[j + 1]) -
+          dd(ordered[i - 1], ordered[i]) - dd(ordered[j], ordered[j + 1]);
+        if (delta < -1) {
+          const seg = ordered.slice(i, j + 1).reverse();
+          ordered.splice(i, seg.length, ...seg);
+          improved = true;
+        }
+      }
+    }
+  }
+  const savedKm = Math.max(0, Math.round(beforeKm - pathKm(ordered)));
+  if (savedKm > 0) endReason += ` • אופטימיזציה חסכה ~${savedKm} ק״מ`;
+
   let totalKm = calcRoadKm('קצרין', ordered[0].city);
   for (let i = 0; i < ordered.length - 1; i++) {
     totalKm += calcRoadKm(ordered[i].city, ordered[i + 1].city);
@@ -826,7 +908,7 @@ function MainApp() {
   const [lastAssignedMsg, setLastAssignedMsg] = useState('');
 
   const [departureTime, setDepartureTime] = useState<string>('04:30');
-  const [onlyActiveToday, setOnlyActiveToday] = useState<boolean>(false);
+  const [onlyActiveToday, setOnlyActiveToday] = useState<boolean>(true);
   const [customStartId, setCustomStartId] = useState<string>('');
   const [customEndId, setCustomEndId] = useState<string>('');
   const [copiedRouteToast, setCopiedRouteToast] = useState<string>('');

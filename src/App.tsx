@@ -80,8 +80,8 @@ const DAY_NAMES: Record<DayCode, string> = {
   'א': 'ראשון - צפון (חיפה, קריות, עכו, נהריה, כרמיאל)',
   'ב': 'שני - גוש דן + שרון',
   'ג': 'שלישי - דרום רחוק (באר שבע עד ערד)',
-  'ד': 'רביעי - דרום קרוב (אשדוד, אשקלון, קרית גת, שדרות)',
-  'ה': 'חמישי - שפלה + ירושלים והסביבה',
+  'ד': 'רביעי - דרום קרוב + ירושלים (אשדוד, אשקלון, קרית גת, שדרות)',
+  'ה': 'חמישי - שפלה (בלי דרום וירושלים)',
 };
 
 const CITY_COORDS: Record<string, [number, number]> = {
@@ -296,6 +296,7 @@ const ZONES: { id: ZoneId; label: string }[] = [
 
 const JER_WORDS = ['ירושלים', 'מעלה אדומים', 'מישור אדומים', 'מבשרת', 'גבעת זאב', 'אבו גוש', 'הר אדר', 'בית שמש', 'קריית יערים', 'קרית יערים', 'גבעון', 'שער בנימין', 'בית אל'];
 const SHARON_WORDS = ['אריאל', 'אלקנה', 'קרני שומרון', 'אורנית'];
+const SOUTH_WORDS = ['רחובות', 'יבנה', 'גן יבנה'];
 const FAR_WORDS = ['באר שבע', 'דימונה', 'ערד', 'ירוחם', 'להבים', 'מיתר', 'עומר', 'רהט', 'לקיה', 'חורה', 'שגב שלום', 'ערערה', 'מצפה רמון', 'אילת'];
 
 function zoneOfCity(city: string): ZoneId {
@@ -303,6 +304,7 @@ function zoneOfCity(city: string): ZoneId {
   if (JER_WORDS.some((w) => c.includes(w))) return 'jer';
   if (SHARON_WORDS.some((w) => c.includes(w))) return 'sharon';
   if (FAR_WORDS.some((w) => c.includes(w))) return 'far';
+  if (SOUTH_WORDS.some((w) => c.includes(w))) return 'south';
   const [lat, lon] = getCoords(c);
   if (lat >= 32.62) return 'north';
   if (lat >= 32.45 && lon >= 35.12) return 'north';
@@ -323,15 +325,73 @@ function planDayOfCity(city: string, zone?: ZoneId): DayCode {
   if (z === 'sharon') return 'ב';
   if (z === 'far') return 'ג';
   if (z === 'south') return 'ד';
-  if (z === 'jer') return 'ה';
-  // center: Gush Dan on Monday, Shfela (Rishon, Rehovot, Ramla, Lod, Modiin) on Thursday
+  if (z === 'jer') return 'ד'; // Jerusalem is never sent on Thursday
+  // center: Gush Dan on Monday, Shfela (Rishon, Ramla, Lod, Modiin) on Thursday - Rehovot/Yavne count as south
   return getCoords(city)[0] >= 32.0 ? 'ב' : 'ה';
 }
 
-const PLAN_FLAG_KEY = 'gada_plan_v1_applied';
+const stopsText = (n: number) => (n === 1 ? 'עצירה אחת' : `${n} עצירות`);
+const palletsText = (n: number) => (n === 1 ? 'משטח אחד' : `${n} משטחים`);
 
-function calcRoadKm(cityA: string, cityB: string): number {
-  if (cityA === cityB) return 3;
+const PLAN_FLAG_KEY = 'gada_data_v3_applied';
+const REMOVED_DUP_IDS = new Set(['b-568', 'b-353', 'b-355', 'b-356', 'b-357', 'b-358']);
+
+function isWeakAddress(a: string) {
+  const t = (a || '').trim();
+  return !t || !/\d/.test(t) || t.includes('מוקד');
+}
+
+// brings saved/cloud data up to date with the shipped branch list and the current weekly plan
+function upgradeData(bs: Branch[], os: WeeklyOrder[]): { branches: Branch[]; orders: WeeklyOrder[] } {
+  const seed = (Array.isArray(branchesData) ? branchesData : []).map((x, i) =>
+    normalizeBranch(x as Record<string, unknown>, i)
+  );
+  const seedById = new Map(seed.map((x) => [x.id, x]));
+  const usedIds = new Set(os.map((o) => o.branchId));
+  let out = bs.filter((b) => !(REMOVED_DUP_IDS.has(b.id) && !usedIds.has(b.id)));
+  out = out.map((b) => {
+    const sd = seedById.get(b.id);
+    if (!sd) return b;
+    const next = { ...b };
+    if (isWeakAddress(b.address) && !isWeakAddress(sd.address)) {
+      next.address = sd.address;
+      next.addressSource = sd.addressSource;
+    }
+    if (sd.earlyDropoff && !b.earlyDropoff) next.earlyDropoff = true;
+    if (b.name === 'בום רמלה' && sd.name !== b.name) next.name = sd.name;
+    return next;
+  });
+  const haveIds = new Set(out.map((b) => b.id));
+  const haveNames = new Set(out.map((b) => `${b.name}|${b.city}`));
+  seed.forEach((sd) => {
+    if (!haveIds.has(sd.id) && !haveNames.has(`${sd.name}|${sd.city}`)) out.push(sd);
+  });
+  const dayById: Record<string, DayCode> = {};
+  out = out.map((b) => {
+    const d = planDayOfCity(b.city, b.zone);
+    dayById[b.id] = d;
+    return { ...b, day: d, dayLabel: DAY_SHORT_LABELS[d] };
+  });
+  const orders = os.map((o) => (!o.dueDate && dayById[o.branchId] ? { ...o, day: dayById[o.branchId] } : o));
+  return { branches: out, orders };
+}
+
+function needsUpgrade() {
+  try {
+    return !localStorage.getItem(PLAN_FLAG_KEY);
+  } catch {
+    return false;
+  }
+}
+function markUpgraded() {
+  try {
+    localStorage.setItem(PLAN_FLAG_KEY, '1');
+  } catch {
+    // ignore
+  }
+}
+
+function airKm(cityA: string, cityB: string): number {
   const [lat1, lon1] = getCoords(cityA);
   const [lat2, lon2] = getCoords(cityB);
   const R = 6371;
@@ -339,12 +399,73 @@ function calcRoadKm(cityA: string, cityB: string): number {
   const dLon = ((lon2 - lon1) * Math.PI) / 180;
   const a =
     Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLon / 2) *
-      Math.sin(dLon / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return Math.round(R * c * 1.22);
+    Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+// real road distances/times (OSRM), cached per city pair; falls back to an estimate
+const ROAD_CACHE_KEY = 'gada_road_cache_v1';
+const TRUCK_FACTOR = 1.18; // a loaded truck is slower than the car times OSRM returns
+const ROAD: Record<string, { km: number; min: number }> = (() => {
+  try {
+    return JSON.parse(localStorage.getItem(ROAD_CACHE_KEY) || '{}');
+  } catch {
+    return {};
+  }
+})();
+const roadKey = (a: string, b: string) => `${normCity(a)}|${normCity(b)}`;
+
+function hasRoad(a: string, b: string) {
+  return a === b || Boolean(ROAD[roadKey(a, b)]);
+}
+
+async function fetchRoadMatrix(cities: string[]): Promise<boolean> {
+  const uniq = Array.from(new Set(cities.filter(Boolean)));
+  const missing = uniq.some((x) => uniq.some((y) => x !== y && !hasRoad(x, y)));
+  if (!missing || uniq.length < 2 || uniq.length > 60) return false;
+  const coords = uniq.map((c) => {
+    const [lat, lon] = getCoords(c);
+    return `${lon},${lat}`;
+  });
+  const res = await fetch(
+    `https://router.project-osrm.org/table/v1/driving/${coords.join(';')}?annotations=duration,distance`
+  );
+  if (!res.ok) throw new Error('osrm ' + res.status);
+  const data = await res.json();
+  if (data.code !== 'Ok') throw new Error('osrm ' + data.code);
+  uniq.forEach((x, i) =>
+    uniq.forEach((y, j) => {
+      if (i === j) return;
+      const d = data.distances?.[i]?.[j];
+      const t = data.durations?.[i]?.[j];
+      if (typeof d === 'number' && typeof t === 'number' && d > 0) {
+        ROAD[roadKey(x, y)] = { km: Math.round(d / 100) / 10, min: Math.round((t / 60) * TRUCK_FACTOR) };
+      }
+    })
+  );
+  try {
+    localStorage.setItem(ROAD_CACHE_KEY, JSON.stringify(ROAD));
+  } catch {
+    // ignore
+  }
+  return true;
+}
+
+function calcRoadKm(cityA: string, cityB: string): number {
+  if (cityA === cityB) return 3;
+  const r = ROAD[roadKey(cityA, cityB)];
+  if (r) return Math.max(1, Math.round(r.km));
+  return Math.round(airKm(cityA, cityB) * 1.25);
+}
+
+function calcDriveMins(cityA: string, cityB: string): number {
+  if (cityA === cityB) return 8;
+  const r = ROAD[roadKey(cityA, cityB)];
+  if (r) return Math.max(5, r.min);
+  // estimate: mountain/rural roads near the Golan are slower than the coastal highways
+  const km = airKm(cityA, cityB) * 1.25;
+  const speed = km < 25 ? 45 : km < 80 ? 60 : 70;
+  return Math.max(8, Math.round((km / speed) * 60) + 5);
 }
 
 function inferFixedDayByCity(city: string, allBranches: Branch[]): DayCode {
@@ -537,142 +658,229 @@ type SmartRouteResult = {
   totalKm: number;
 };
 
-function buildSmartRoute(
-  dayBranches: Branch[],
-  day: DayCode,
-  customStartId: string,
-  customEndId: string
-): SmartRouteResult {
-  const candidates = dayBranches.filter(
-    (b) => !(b.city === 'קצרין' && (b.note || '').includes('חזרה') && dayBranches.length > 1)
-  );
+const HOME = 'קצרין';
 
-  if (candidates.length === 0) {
-    return { ordered: [], startReason: 'אין תחנות פעילות ליום זה', endReason: '', totalKm: 0 };
-  }
-  if (candidates.length === 1) {
-    const only = candidates[0];
-    const km = calcRoadKm('קצרין', only.city) * 2;
-    return {
-      ordered: [only],
-      startReason: only.earlyDropoff
-        ? `${only.name} — מאושרת השארה מוקדמת בלי חתימה`
-        : `${only.name} — תחנה יחידה בקו`,
-      endReason: `חזרה ישירה לקצרין (${calcRoadKm(only.city, 'קצרין')} ק״מ)`,
-      totalKm: km,
-    };
-  }
+// when service can start at a stop (non-early stops wait for opening / the requested hour)
+function readyMins(b: Branch): number {
+  let t = 0;
+  if (!b.earlyDropoff) t = parseTimeToMinutes(b.opening || '08:00');
+  if (b.arriveFrom) t = Math.max(t, parseTimeToMinutes(b.arriveFrom));
+  return t;
+}
 
-  let startStop: Branch | undefined =
-    candidates.find((b) => b.id === customStartId) || candidates.find((b) => b.stopPosition === 'first');
-  let startReason = '';
-
-  if (startStop) {
-    startReason = `בחירה ידנית שלך: ${startStop.name}`;
-  } else {
-    const earlyDrops = candidates.filter((b) => b.earlyDropoff);
-    const earlyOpenings = candidates.filter((b) => b.opening && b.opening <= '07:30');
-
-    if (earlyDrops.length > 0) {
-      if (day === 'ה') {
-        const tzfatEarly = earlyDrops.find((b) => b.city === 'צפת');
-        startStop =
-          tzfatEarly ||
-          [...earlyDrops].sort((a, b) => calcRoadKm('קצרין', b.city) - calcRoadKm('קצרין', a.city))[0];
-      } else {
-        startStop = [...earlyDrops].sort(
-          (a, b) => calcRoadKm('קצרין', b.city) - calcRoadKm('קצרין', a.city)
-        )[0];
-      }
-      startReason = `${startStop.name} — מאושרת השארה מוקדמת בלי חתימה (פריקה לפני 08:00 בלי להמתין)`;
-    } else if (day === 'ה' && candidates.some((b) => b.city === 'צפת')) {
-      startStop = [...candidates.filter((b) => b.city === 'צפת')].sort((a, b) => a.priority - b.priority)[0];
-      startReason = `${startStop.name} — פתיחת ציר צפון בבוקר לפני הירידה לשרון`;
-    } else if (earlyOpenings.length > 0) {
-      startStop = earlyOpenings[0];
-      startReason = `${startStop.name} — חריג פתיחה מוקדמת (${startStop.opening})`;
-    } else {
-      startStop = [...candidates].sort(
-        (a, b) => calcRoadKm('קצרין', b.city) - calcRoadKm('קצרין', a.city)
-      )[0];
-      startReason = `${startStop.name} — הנקודה הרחוקה ביותר (${calcRoadKm('קצרין', startStop.city)} ק״מ מקצרין) לריצה חלקה בבוקר וחזרה צפונה בלי זיגזג`;
+function simulateRoute(seq: Branch[], depart: number) {
+  let t = depart;
+  let km = 0;
+  let wait = 0;
+  let prev = HOME;
+  for (const b of seq) {
+    t += calcDriveMins(prev, b.city);
+    km += calcRoadKm(prev, b.city);
+    const r = readyMins(b);
+    if (r > t) {
+      wait += r - t;
+      t = r;
     }
+    t += b.stopMinutes || 15;
+    prev = b.city;
   }
+  t += calcDriveMins(prev, HOME);
+  km += calcRoadKm(prev, HOME);
+  return { end: t, km, wait };
+}
 
-  const remainingAfterStart = candidates.filter((b) => b.id !== startStop!.id);
-  let endStop: Branch | undefined =
-    remainingAfterStart.find((b) => b.id === customEndId) ||
-    remainingAfterStart.find((b) => b.stopPosition === 'last');
-  let endReason = '';
+// cost = return time home, then km as a tie-breaker
+const routeCost = (r: { end: number; km: number }) => r.end * 1000 + r.km;
 
-  if (endStop) {
-    endReason = `בחירה ידנית שלך: ${endStop.name}`;
-  } else {
-    if (day === 'ה' && remainingAfterStart.some((b) => b.city === 'ראש פינה')) {
-      endStop = remainingAfterStart.find((b) => b.city === 'ראש פינה')!;
-      endReason = `${endStop.name} — תחנה אחרונה קבועה על העלייה לגולן (22 ק״מ מקצרין)`;
-    } else {
-      endStop = [...remainingAfterStart].sort(
-        (a, b) => calcRoadKm(a.city, 'קצרין') - calcRoadKm(b.city, 'קצרין')
-      )[0];
-      endReason = `${endStop.name} — הכי קרובה לציר החזרה לקצרין (${calcRoadKm(endStop.city, 'קצרין')} ק״מ מהבית)`;
+function optimizeMiddle(head: Branch[], middle: Branch[], tail: Branch[], depart: number): { seq: Branch[]; checked: number } {
+  if (middle.length <= 1) return { seq: [...head, ...middle, ...tail], checked: 1 };
+  // state after the fixed head
+  let t0 = depart;
+  let prev0 = HOME;
+  for (const b of head) {
+    t0 += calcDriveMins(prev0, b.city);
+    t0 = Math.max(t0, readyMins(b)) + (b.stopMinutes || 15);
+    prev0 = b.city;
+  }
+  const n = middle.length;
+  if (n <= 14) {
+    // exact: Held-Karp dynamic programming over every possible order (times are FIFO, so this is optimal)
+    const FULL = 1 << n;
+    const T = new Float64Array(FULL * n).fill(Infinity);
+    const K = new Float64Array(FULL * n).fill(Infinity);
+    const P = new Int8Array(FULL * n).fill(-1);
+    const RD = middle.map((b) => readyMins(b));
+    const SV = middle.map((b) => b.stopMinutes || 15);
+    const DM = middle.map((x) => middle.map((y) => calcDriveMins(x.city, y.city)));
+    const KM = middle.map((x) => middle.map((y) => calcRoadKm(x.city, y.city)));
+    const serve = (t: number, j: number) => Math.max(t, RD[j]) + SV[j];
+    for (let j = 0; j < n; j++) {
+      const idx = (1 << j) * n + j;
+      T[idx] = serve(t0 + calcDriveMins(prev0, middle[j].city), j);
+      K[idx] = calcRoadKm(prev0, middle[j].city);
     }
-  }
-
-  const middlePool = remainingAfterStart.filter((b) => b.id !== endStop!.id);
-  const ordered: Branch[] = [startStop];
-  const unvisited = [...middlePool];
-
-  while (unvisited.length > 0) {
-    const current = ordered[ordered.length - 1];
-    unvisited.sort((a, b) => {
-      const earlyBonusA = a.earlyDropoff ? -12 : 0;
-      const earlyBonusB = b.earlyDropoff ? -12 : 0;
-      const distA = calcRoadKm(current.city, a.city) + earlyBonusA;
-      const distB = calcRoadKm(current.city, b.city) + earlyBonusB;
-      return distA - distB;
-    });
-    ordered.push(unvisited.shift()!);
-  }
-
-  ordered.push(endStop);
-
-  // 2-opt: improve the middle of the route, keeping first and last stops fixed
-  const pathKm = (arr: Branch[]) => {
-    let k = calcRoadKm('קצרין', arr[0].city);
-    for (let i = 0; i < arr.length - 1; i++) k += calcRoadKm(arr[i].city, arr[i + 1].city);
-    return k + calcRoadKm(arr[arr.length - 1].city, 'קצרין');
-  };
-  const beforeKm = pathKm(ordered);
-  const dd = (x: Branch, y: Branch) => calcRoadKm(x.city, y.city);
-  let improved = true;
-  let guard = 0;
-  while (improved && guard < 60) {
-    improved = false;
-    guard++;
-    for (let i = 1; i < ordered.length - 2; i++) {
-      for (let j = i + 1; j < ordered.length - 1; j++) {
-        const delta =
-          dd(ordered[i - 1], ordered[j]) + dd(ordered[i], ordered[j + 1]) -
-          dd(ordered[i - 1], ordered[i]) - dd(ordered[j], ordered[j + 1]);
-        if (delta < -1) {
-          const seg = ordered.slice(i, j + 1).reverse();
-          ordered.splice(i, seg.length, ...seg);
-          improved = true;
+    for (let mask = 1; mask < FULL; mask++) {
+      for (let j = 0; j < n; j++) {
+        const cur = mask * n + j;
+        if (!(mask & (1 << j)) || T[cur] === Infinity) continue;
+        for (let k = 0; k < n; k++) {
+          if (mask & (1 << k)) continue;
+          const nm = mask | (1 << k);
+          const nt = serve(T[cur] + DM[j][k], k);
+          const nk = K[cur] + KM[j][k];
+          const nx = nm * n + k;
+          if (nt * 1000 + nk < T[nx] * 1000 + K[nx]) {
+            T[nx] = nt;
+            K[nx] = nk;
+            P[nx] = j;
+          }
         }
       }
     }
+    let best = Infinity;
+    let bestJ = 0;
+    const last = FULL - 1;
+    for (let j = 0; j < n; j++) {
+      let t = T[last * n + j];
+      let k = K[last * n + j];
+      let p = middle[j].city;
+      for (const b of tail) {
+        t = Math.max(t + calcDriveMins(p, b.city), readyMins(b)) + (b.stopMinutes || 15);
+        k += calcRoadKm(p, b.city);
+        p = b.city;
+      }
+      t += calcDriveMins(p, HOME);
+      k += calcRoadKm(p, HOME);
+      if (t * 1000 + k < best) {
+        best = t * 1000 + k;
+        bestJ = j;
+      }
+    }
+    const order: Branch[] = [];
+    let mask = last;
+    let j = bestJ;
+    while (j >= 0) {
+      order.unshift(middle[j]);
+      const pj = P[mask * n + j];
+      mask &= ~(1 << j);
+      j = pj;
+    }
+    let checked = 1;
+    for (let i = 2; i <= n; i++) checked *= i;
+    return { seq: [...head, ...order, ...tail], checked };
   }
-  const savedKm = Math.max(0, Math.round(beforeKm - pathKm(ordered)));
-  if (savedKm > 0) endReason += ` • אופטימיזציה חסכה ~${savedKm} ק״מ`;
-
-  let totalKm = calcRoadKm('קצרין', ordered[0].city);
-  for (let i = 0; i < ordered.length - 1; i++) {
-    totalKm += calcRoadKm(ordered[i].city, ordered[i + 1].city);
+  // large days: nearest neighbour + 2-opt + or-opt on the real cost, several starts
+  const evalSeq = (mid: Branch[]) => routeCost(simulateRoute([...head, ...mid, ...tail], depart));
+  let bestMid: Branch[] = [];
+  let bestCost = Infinity;
+  for (let s = 0; s < n; s++) {
+    const rest = middle.filter((_, i) => i !== s);
+    const mid = [middle[s]];
+    while (rest.length) {
+      const c = mid[mid.length - 1].city;
+      rest.sort((x, y) => calcDriveMins(c, x.city) - calcDriveMins(c, y.city));
+      mid.push(rest.shift()!);
+    }
+    let cost = evalSeq(mid);
+    let improved = true;
+    let guard = 0;
+    while (improved && guard++ < 40) {
+      improved = false;
+      for (let i = 0; i < n - 1; i++)
+        for (let j = i + 1; j < n; j++) {
+          const cand = [...mid.slice(0, i), ...mid.slice(i, j + 1).reverse(), ...mid.slice(j + 1)];
+          const c = evalSeq(cand);
+          if (c < cost) {
+            mid.splice(0, n, ...cand);
+            cost = c;
+            improved = true;
+          }
+        }
+      for (let i = 0; i < n; i++)
+        for (let j = 0; j < n; j++) {
+          if (i === j) continue;
+          const cand = [...mid];
+          const [x] = cand.splice(i, 1);
+          cand.splice(j, 0, x);
+          const c = evalSeq(cand);
+          if (c < cost) {
+            mid.splice(0, n, ...cand);
+            cost = c;
+            improved = true;
+          }
+        }
+    }
+    if (cost < bestCost) {
+      bestCost = cost;
+      bestMid = [...mid];
+    }
   }
-  totalKm += calcRoadKm(ordered[ordered.length - 1].city, 'קצרין');
+  return { seq: [...head, ...bestMid, ...tail], checked: n * n * 40 };
+}
 
-  return { ordered, startReason, endReason, totalKm };
+function buildSmartRoute(
+  dayBranches: Branch[],
+  _day: DayCode,
+  customStartId: string,
+  customEndId: string,
+  departure = '04:30'
+): SmartRouteResult {
+  const candidates = dayBranches;
+  if (candidates.length === 0) {
+    return { ordered: [], startReason: 'אין תחנות פעילות ליום זה', endReason: '', totalKm: 0 };
+  }
+  const depart = parseTimeToMinutes(departure);
+
+  // fixed head: your manual first stop, then standing early-unload branches, nearest to Katzrin first
+  const manualFirst = candidates.find((b) => b.id === customStartId) || candidates.find((b) => b.stopPosition === 'first');
+  const tailStop =
+    candidates.find((b) => b.id === customEndId && b.id !== manualFirst?.id) ||
+    candidates.find((b) => b.stopPosition === 'last' && b.id !== manualFirst?.id);
+  const early = candidates
+    .filter((b) => b.earlyDropoff && b.id !== manualFirst?.id && b.id !== tailStop?.id)
+    .sort((x, y) => calcDriveMins(HOME, x.city) - calcDriveMins(HOME, y.city));
+  const otherFirsts = candidates.filter(
+    (b) => b.stopPosition === 'first' && b.id !== manualFirst?.id && b.id !== tailStop?.id && !b.earlyDropoff
+  );
+  const head = [...(manualFirst ? [manualFirst] : []), ...early, ...otherFirsts];
+  const tail = tailStop ? [tailStop] : [];
+  const fixed = new Set([...head, ...tail].map((b) => b.id));
+  const middle = candidates.filter((b) => !fixed.has(b.id));
+
+  const { seq, checked } = optimizeMiddle(head, middle, tail, depart);
+
+  // compare with the old simple rule (farthest first, then nearest neighbour) to show the gain
+  const naive = (() => {
+    const pool = [...middle].sort((a, b) => calcDriveMins(HOME, b.city) - calcDriveMins(HOME, a.city));
+    const out: Branch[] = [];
+    if (pool.length) out.push(pool.shift()!);
+    while (pool.length) {
+      const c = out[out.length - 1].city;
+      pool.sort((x, y) => calcDriveMins(c, x.city) - calcDriveMins(c, y.city));
+      out.push(pool.shift()!);
+    }
+    return simulateRoute([...head, ...out, ...tail], depart);
+  })();
+  const best = simulateRoute(seq, depart);
+  const savedMin = Math.max(0, Math.round(naive.end - best.end));
+  const savedKm = Math.max(0, Math.round(naive.km - best.km));
+
+  const first = seq[0];
+  const startReason = manualFirst
+    ? `בחירה ידנית שלך: ${manualFirst.name}`
+    : early.length
+    ? `${early.map((b) => b.name).join(' ואז ')} — אישור פריקה מוקדמת, פותחים את הקו`
+    : `${first.name} — נבחר כי זה הסדר שמחזיר אותך הכי מוקדם לקצרין`;
+  const parts = [
+    tailStop ? `תחנה אחרונה לבחירתך: ${tailStop.name}` : `${seq[seq.length - 1].name} — אחרונה לפני החזרה`,
+    middle.length > 1
+      ? middle.length <= 14
+        ? `נבדקו כל ${checked.toLocaleString('he-IL')} הסדרים האפשריים ונבחר המהיר ביותר`
+        : 'נבדקו אלפי סדרים ונבחר המהיר ביותר'
+      : '',
+    savedMin > 0 || savedKm > 0 ? `חוסך ~${savedMin} דק׳ ו־${savedKm} ק״מ לעומת סידור פשוט` : '',
+  ].filter(Boolean);
+  return { ordered: seq, startReason, endReason: parts.join(' • '), totalKm: Math.round(best.km) };
 }
 
 
@@ -1021,6 +1229,7 @@ function MainApp() {
   const [postponeErr, setPostponeErr] = useState<string>('');
   const [showBranchMap, setShowBranchMap] = useState<boolean>(false);
   const [openStopId, setOpenStopId] = useState<string | null>(null);
+  const [waSheet, setWaSheet] = useState(false);
 
   useEffect(() => {
     try {
@@ -1064,7 +1273,7 @@ function MainApp() {
     return { b, o };
   }
 
-  function adoptRemote(data: { b?: Record<string, unknown>; o?: Record<string, unknown> }) {
+  function adoptRemote(data: { b?: Record<string, unknown>; o?: Record<string, unknown> }, upgrade = false) {
     const bs = Object.values(data.b || {})
       .filter((x) => x && typeof x === 'object')
       .map((x, i) => normalizeBranch(x as Record<string, unknown>, i));
@@ -1074,6 +1283,13 @@ function MainApp() {
     const snap = snapshotMaps(bs, os);
     remoteB.current = snap.b;
     remoteO.current = snap.o;
+    if (upgrade && bs.length > 0) {
+      const up = upgradeData(bs, os);
+      setBranches(up.branches);
+      setWeeklyOrders(up.orders);
+      markUpgraded();
+      return;
+    }
     if (bs.length > 0) setBranches(bs);
     setWeeklyOrders(os);
   }
@@ -1173,9 +1389,10 @@ function MainApp() {
           if (!put.ok) throw new Error('write ' + put.status);
           remoteB.current = snap.b;
           remoteO.current = snap.o;
+          markUpgraded();
           setSyncMsg('הקוד חדש: העליתי את הנתונים מהמכשיר הזה לענן.');
         } else {
-          adoptRemote(data);
+          adoptRemote(data, needsUpgrade());
           setSyncMsg('התחברתי: הנתונים מהענן נטענו למכשיר הזה.');
         }
         syncReady.current = true;
@@ -1475,7 +1692,7 @@ function MainApp() {
 
     setWeeklyOrders((prev) => [newOrder, ...prev]);
     setLastAssignedMsg(
-      `✅ שובץ אוטומטית ליום ${DAY_SHORT_LABELS[assignedDay]} (${assignedDay}׳): ${targetBranch.name} • ${orderPalletsInput} משטחים`
+      `✅ שובץ אוטומטית ליום ${DAY_SHORT_LABELS[assignedDay]} (${assignedDay}׳): ${targetBranch.name} • ${palletsText(orderPalletsInput)}`
     );
 
     setOrderBranchInput('');
@@ -1502,15 +1719,13 @@ function MainApp() {
     setLastAssignedMsg('✅ כל הסניפים שובצו לימים לפי תוכנית האזורים.');
   }
 
-  // one-time migration: put every branch on the zone-based weekly plan
+  // one-time upgrade of data saved on this device (new branches, addresses, weekly plan)
   useEffect(() => {
-    try {
-      if (localStorage.getItem(PLAN_FLAG_KEY)) return;
-      localStorage.setItem(PLAN_FLAG_KEY, '1');
-    } catch {
-      return;
-    }
-    applyZonePlan();
+    if (!needsUpgrade()) return;
+    const up = upgradeData(branches, weeklyOrders);
+    setBranches(up.branches);
+    setWeeklyOrders(up.orders);
+    if (!syncCode) markUpgraded();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -1796,52 +2011,100 @@ function MainApp() {
     return dayBranchesAll;
   }, [branches, dayBranchesAll, onlyActiveToday, orderBranchIdsForDay]);
 
+  const [roadVersion, setRoadVersion] = useState(0);
+  const [roadMode, setRoadMode] = useState<'est' | 'real'>('est');
   const smartRoute = useMemo(
-    () => buildSmartRoute(branchesForRouting, selectedDay, customStartId, customEndId),
-    [branchesForRouting, selectedDay, customStartId, customEndId]
+    () => buildSmartRoute(branchesForRouting, selectedDay, customStartId, customEndId, departureTime),
+    [branchesForRouting, selectedDay, customStartId, customEndId, departureTime, roadVersion]
   );
+
+  // real road times for the cities of the selected day (cached; estimate if offline)
+  useEffect(() => {
+    const cities = [HOME, ...branchesForRouting.map((b) => b.city)];
+    const uniq = Array.from(new Set(cities));
+    const allKnown = uniq.every((x) => uniq.every((y) => hasRoad(x, y)));
+    if (allKnown) {
+      setRoadMode('real');
+      return;
+    }
+    setRoadMode('est');
+    let cancelled = false;
+    fetchRoadMatrix(uniq)
+      .then((ok) => {
+        if (cancelled) return;
+        if (ok) {
+          setRoadMode('real');
+          setRoadVersion((v) => v + 1);
+        }
+      })
+      .catch(() => {
+        // offline or blocked: keep the estimate
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [branchesForRouting]);
 
   const stopsWithEta = useMemo(() => {
     let currentMins = parseTimeToMinutes(departureTime);
-    let prevCity = 'קצרין';
+    let prevCity = HOME;
     return smartRoute.ordered.map((b) => {
       const distKm = calcRoadKm(prevCity, b.city);
-      const driveMins = Math.max(8, Math.round((distKm / 68) * 60));
-      currentMins += driveMins;
-      const eta = formatMinutes(currentMins);
-      const openingMins = parseTimeToMinutes(b.opening || '08:00');
-      const arrivesBeforeOpen = currentMins < openingMins;
-      const waitUntil = b.arriveFrom ? parseTimeToMinutes(b.arriveFrom) : 0;
-      if (waitUntil > currentMins) currentMins = waitUntil;
-      const etaShown = b.arriveFrom && waitUntil >= currentMins ? formatMinutes(currentMins) : eta;
+      currentMins += calcDriveMins(prevCity, b.city);
+      const arrive = currentMins;
+      const ready = readyMins(b);
+      const waitMins = ready > arrive ? ready - arrive : 0;
+      currentMins = Math.max(arrive, ready);
+      const arrivesBeforeOpen = waitMins > 0;
+      const etaShown = formatMinutes(currentMins);
       currentMins += b.stopMinutes || 15;
       prevCity = b.city;
       const dayOffset = Math.floor(currentMins / 1440);
-      return { branch: b, distFromPrevKm: distKm, eta: etaShown, arrivesBeforeOpen, dayOffset, leaveMins: currentMins };
+      return { branch: b, distFromPrevKm: distKm, eta: etaShown, arriveAt: formatMinutes(arrive), waitMins, arrivesBeforeOpen, dayOffset, leaveMins: currentMins };
     });
-  }, [smartRoute.ordered, departureTime]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [smartRoute.ordered, departureTime, roadVersion]);
 
   const routeTotals = useMemo(() => {
     const startMins = parseTimeToMinutes(departureTime);
     let km = 0;
-    let mins = 0;
+    let end = startMins;
     stopsWithEta.forEach((st) => {
       km += st.distFromPrevKm;
     });
-    if (stopsWithEta.length > 0) mins = stopsWithEta[stopsWithEta.length - 1].leaveMins - startMins;
     if (stopsWithEta.length > 0) {
-      const back = calcRoadKm(stopsWithEta[stopsWithEta.length - 1].branch.city, 'קצרין');
-      km += back;
-      mins += Math.round((back / 68) * 60);
+      const lastCity = stopsWithEta[stopsWithEta.length - 1].branch.city;
+      km += calcRoadKm(lastCity, HOME);
+      end = stopsWithEta[stopsWithEta.length - 1].leaveMins + calcDriveMins(lastCity, HOME);
     }
-    const h = Math.floor(mins / 60);
-    const m = mins % 60;
+    const mins = end - startMins;
     return {
       km: Math.round(km),
-      endTime: formatMinutes(startMins + mins),
-      durationText: `${h} שע׳ ${m} דק׳`,
+      endTime: formatMinutes(end),
+      durationText: `${Math.floor(mins / 60)} שע׳ ${mins % 60} דק׳`,
+      waitTotal: stopsWithEta.reduce((s2, x) => s2 + x.waitMins, 0),
     };
   }, [stopsWithEta, departureTime]);
+
+  // leaving later by the wait at the first stop gives the same day with no idle time
+  const suggestedDeparture = useMemo(() => {
+    if (!stopsWithEta.length) return '';
+    const w = stopsWithEta[0].waitMins;
+    if (w < 20) return '';
+    return formatMinutes(parseTimeToMinutes(departureTime) + Math.floor(w / 5) * 5);
+  }, [stopsWithEta, departureTime]);
+
+  const routeWarnings = useMemo(() => {
+    const w: string[] = [];
+    const n = stopsWithEta.length;
+    if (n > 11) w.push(`⚠ ${n} עצירות — יותר מ־10. כדאי להעביר חלק ליום אחר או להוסיף משאית קבלן.`);
+    else if (n === 11) w.push('⚠ 11 עצירות — רק בלחץ. המקסימום הרגיל הוא 10.');
+    if (selectedDay === 'ה') {
+      const bad = stopsWithEta.filter(({ branch }) => ['south', 'far', 'jer'].includes(zoneOfBranch(branch)));
+      if (bad.length) w.push(`⚠ חמישי: לא שולחים דרום וירושלים — ${bad.map((x) => x.branch.name).join(', ')}`);
+    }
+    return w;
+  }, [stopsWithEta, selectedDay]);
   const mapsRouteLink = buildFullGoogleMapsRoute(smartRoute.ordered);
 
   const totalPalletsInRoute = smartRoute.ordered.reduce((sum, b) => sum + (b.pallets || 0), 0);
@@ -1852,7 +2115,7 @@ function MainApp() {
     if (stopsWithEta.length === 0) return '';
     const lines: string[] = [
       `🚛 *קו חלוקה גדא י.קרן בע״מ — ${DAY_NAMES[selectedDay]}*`,
-      `🕒 יציאה מקצרין: *${departureTime}* | 📏 ~${smartRoute.totalKm} ק״מ | 📦 סה״כ: *${totalPalletsInRoute} משטחים*`,
+      `🕒 יציאה מקצרין: *${departureTime}* | 📏 ~${smartRoute.totalKm} ק״מ | 📦 סה״כ: *${palletsText(totalPalletsInRoute)}* | 🏁 חזרה ~${routeTotals.endTime}`,
     ];
 
     if (euroStopsInRoute > 0) {
@@ -1896,9 +2159,43 @@ function MainApp() {
     departureTime,
     smartRoute.totalKm,
     totalPalletsInRoute,
+    routeTotals.endTime,
     euroStopsInRoute,
     returnStopsInRoute,
   ]);
+
+  const merchText = useMemo(() => {
+    if (stopsWithEta.length === 0) return '';
+    const flagged = stopsWithEta.filter((x) => x.branch.needsMerchandiser);
+    const list = flagged.length ? flagged : stopsWithEta;
+    const first = list[0];
+    const lines = [
+      `👷 *סדרנים — ${DAY_NAMES[selectedDay]}*`,
+      `ראשון לקבל סחורה: *${first.branch.name}* (${first.branch.city}) בסביבות *${first.eta}*`,
+      '',
+      ...list.map((x, i) => `${i + 1}. ${x.branch.name} (${x.branch.city}) — פריקה ~${x.eta}${x.branch.pallets ? ` • ${palletsText(x.branch.pallets)}` : ''}${x.branch.address ? `\n   📍 ${x.branch.address}` : ''}`),
+      '',
+      'השעות משוערות, הנהג יעדכן אם יש עיכוב.',
+    ];
+    return lines.join('\n');
+  }, [stopsWithEta, selectedDay]);
+
+  async function copyText(t: string) {
+    try {
+      await navigator.clipboard.writeText(t);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = t;
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+      } catch {
+        // ignore
+      }
+      document.body.removeChild(ta);
+    }
+  }
 
   async function copyRouteToWhatsApp() {
     if (!whatsAppRouteText) return;
@@ -2360,11 +2657,21 @@ function MainApp() {
             </div>
 
             <div className="plan-note">
-              <span>א צפון • ב גוש דן + שרון • ג דרום רחוק • ד דרום קרוב • ה שפלה + ירושלים</span>
+              <span>א צפון • ב גוש דן + שרון • ג דרום רחוק • ד דרום קרוב + ירושלים • ה שפלה (חמישי בלי דרום וירושלים)</span>
               <button type="button" className="btn btn-xs" onClick={applyZonePlan}>שבץ מחדש לפי התוכנית</button>
             </div>
 
             <div className="day-detail">
+              {(() => {
+                const dayOs = weeklyOrders.filter((o) => o.day === selectedDay);
+                const ws: string[] = [];
+                if (dayOs.length > 10) ws.push(`⚠ ${dayOs.length} הזמנות ביום — יותר מ־10 עצירות. העבר חלק ליום אחר או הוסף משאית קבלן.`);
+                if (selectedDay === 'ה') {
+                  const bad = dayOs.filter((o) => ['south', 'far', 'jer'].includes(zoneOfBranch(branches.find((b) => b.id === o.branchId) || { city: o.city, zone: undefined })));
+                  if (bad.length) ws.push(`⚠ חמישי: לא שולחים דרום וירושלים — ${bad.map((o) => o.branchName).join(', ')}`);
+                }
+                return ws.map((w) => <div key={w} className="rh-warn">{w}</div>);
+              })()}
               <div className="dd-head">
                 <h2>
                   יום {DAY_SHORT_LABELS[selectedDay]} • {weeklyOrders.filter((o) => o.day === selectedDay).length} הזמנות •{' '}
@@ -2397,7 +2704,7 @@ function MainApp() {
                     <div className="zone-head">
                       <b>{z.label}</b>
                       <small>
-                        {zoneOrders.length} הזמנות • {zp} משטחים
+                        {zoneOrders.length} הזמנות • {palletsText(zp)}
                       </small>
                     </div>
                     <div className="day-body">
@@ -2642,10 +2949,24 @@ function MainApp() {
             <div className="route-hero">
               <div className="rh-summary">
                 {stopsWithEta.length > 0
-                  ? `סיום בשעה ${routeTotals.endTime} • ${stopsWithEta.length} עצירות • ${routeTotals.km} ק״מ`
+                  ? `סיום בשעה ${routeTotals.endTime} • ${stopsText(stopsWithEta.length)} • ${routeTotals.km} ק״מ`
                   : 'אין עצירות'}
               </div>
               <div className="rh-title">יום {DAY_SHORT_LABELS[selectedDay]}</div>
+              {routeWarnings.map((w) => (
+                <div key={w} className="rh-warn">{w}</div>
+              ))}
+              {suggestedDeparture && (
+                <div className="rh-warn rh-tip">
+                  ⏰ {stopsWithEta[0].branch.name} פותח ב־{stopsWithEta[0].branch.opening || '08:00'} — ביציאה ב־{departureTime} תחכה שם {stopsWithEta[0].waitMins} דק׳.
+                  <button type="button" className="btn btn-xs" onClick={() => setDepartureTime(suggestedDeparture)}>
+                    צא ב־{suggestedDeparture} (אותה שעת סיום)
+                  </button>
+                </div>
+              )}
+              {stopsWithEta.length > 1 && (
+                <div className="rh-mode">{roadMode === 'real' ? '🛣️ זמני נסיעה לפי כבישים אמיתיים' : '📐 זמני נסיעה משוערים (אין חיבור למפת כבישים)'}</div>
+              )}
               <RouteMap
                 showLine
                 points={stopsWithEta.map(({ branch: b }, idx) => ({
@@ -2668,7 +2989,7 @@ function MainApp() {
                     <div className="tl-body"><b>קצרין</b><small>נקודת יציאה</small></div>
                     <div className="tl-time">{departureTime}</div>
                   </div>
-                  {stopsWithEta.map(({ branch: b, distFromPrevKm, eta, arrivesBeforeOpen, dayOffset }, idx) => {
+                  {stopsWithEta.map(({ branch: b, distFromPrevKm, eta, arriveAt, waitMins, arrivesBeforeOpen, dayOffset }, idx) => {
                     const open = openStopId === b.id;
                     return (
                       <div key={b.id} className={`tl-item ${b.delivered ? 'tl-done' : ''} ${open ? 'tl-open' : ''}`}>
@@ -2689,7 +3010,7 @@ function MainApp() {
                               {b.needsMerchandiser && <span>👷 סדרן</span>}
                               {b.hasReturns && <span>🔄 החזרות</span>}
                               {b.pallets > 0 && <span>📦 {b.pallets}</span>}
-                              {!b.earlyDropoff && arrivesBeforeOpen && <span className="tl-warn">⏰ לפני פתיחה</span>}
+                              {arrivesBeforeOpen && <span className="tl-warn">⏳ המתנה {waitMins} דק׳</span>}
                             </div>
                           </div>
                           <div className="tl-time">
@@ -2705,11 +3026,11 @@ function MainApp() {
                               </div>
                             )}
                             <div className="stop-meta">
-                              {b.phone ? `טל׳ ${b.phone} • ` : ''}
+                              {b.phone ? <>טל׳ <bdi dir="ltr">{b.phone}</bdi> • </> : null}
                               {b.earlyDropoff
                                 ? 'השארה מוקדמת בלי חתימה'
                                 : arrivesBeforeOpen
-                                ? `הגעה ${eta} לפני פתיחה (${b.opening}) — נדרשת חתימה`
+                                ? `מגיע ${arriveAt}, ממתין לפתיחה/חתימה עד ${eta}`
                                 : `פתוח בהגעה (נפתח ב-${b.opening})`}
                             </div>
                             <div className="stop-edit">
@@ -2779,12 +3100,58 @@ function MainApp() {
               <div className="route-bar">
                 <div className="rb-time">
                   <b>{routeTotals.durationText}</b>
-                  <small>📦 {totalPalletsInRoute} משטחים</small>
+                  <small>📦 {palletsText(totalPalletsInRoute)}</small>
                 </div>
                 <a className="btn btn-gold" href={mapsRouteLink} target="_blank" rel="noreferrer">🗺️ נווט</a>
-                <button type="button" className="btn btn-done" onClick={copyRouteToWhatsApp}>📋 וואטסאפ</button>
+                <button type="button" className="btn btn-done" onClick={() => setWaSheet(true)}>💬 וואטסאפ</button>
               </div>
             )}
+            {waSheet && stopsWithEta.length > 0 && (
+              <div className="wa-sheet-bg" onClick={() => setWaSheet(false)}>
+                <div className="wa-sheet" onClick={(e) => e.stopPropagation()}>
+                  <h3>שליחה בוואטסאפ — יום {DAY_SHORT_LABELS[selectedDay]}</h3>
+                  <a
+                    className="btn btn-done"
+                    href={`https://wa.me/?text=${encodeURIComponent(whatsAppRouteText)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    onClick={() => {
+                      copyText(whatsAppRouteText);
+                      setWaSheet(false);
+                    }}
+                  >
+                    🚛 שלח קו לנהג
+                  </a>
+                  <a
+                    className="btn"
+                    href={`https://wa.me/?text=${encodeURIComponent(merchText)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    onClick={() => {
+                      copyText(merchText);
+                      setWaSheet(false);
+                    }}
+                  >
+                    👷 שלח לקבוצת הסדרנים
+                  </a>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={async () => {
+                      await copyText(whatsAppRouteText);
+                      setWaSheet(false);
+                      setCopiedRouteToast('✅ הקו הועתק — אפשר להדביק בכל קבוצה');
+                      setTimeout(() => setCopiedRouteToast(''), 4000);
+                    }}
+                  >
+                    📋 רק להעתיק את הקו
+                  </button>
+                  <pre className="wa-preview">{whatsAppRouteText}</pre>
+                  <button type="button" className="btn btn-sm" onClick={() => setWaSheet(false)}>סגור</button>
+                </div>
+              </div>
+            )}
+            {copiedRouteToast && <div className="assigned-toast route-toast">{copiedRouteToast}</div>}
             <details className="route-settings">
               <summary>⚙ הגדרות קו: יום, שעת יציאה, התחלה וסיום</summary>
             <div className="card">
@@ -2799,8 +3166,8 @@ function MainApp() {
                     <option value="א">ראשון - צפון</option>
                     <option value="ב">שני - גוש דן + שרון</option>
                     <option value="ג">שלישי - דרום רחוק</option>
-                    <option value="ד">רביעי - דרום קרוב</option>
-                    <option value="ה">חמישי - שפלה + ירושלים</option>
+                    <option value="ד">רביעי - דרום קרוב + ירושלים</option>
+                    <option value="ה">חמישי - שפלה (בלי דרום וירושלים)</option>
                   </select>
                 </label>
                 <label>
@@ -2865,7 +3232,7 @@ function MainApp() {
                 </div>
                 <div className="agent-stats">
                   <span>📏 ~{smartRoute.totalKm} ק״מ</span>
-                  <span>📦 {totalPalletsInRoute} משטחים</span>
+                  <span>📦 {palletsText(totalPalletsInRoute)}</span>
                   {euroStopsInRoute > 0 && (
                     <span style={{ color: '#b91c1c' }}>🚨 {euroStopsInRoute} חובת יורו</span>
                   )}
@@ -2906,7 +3273,6 @@ function MainApp() {
                 )}
               </div>
 
-              {copiedRouteToast && <div className="assigned-toast">{copiedRouteToast}</div>}
             </div>
 
             </details>
@@ -2934,8 +3300,8 @@ function MainApp() {
                 <option value="א">ראשון - צפון</option>
                 <option value="ב">שני - גוש דן + שרון</option>
                 <option value="ג">שלישי - דרום רחוק</option>
-                <option value="ד">רביעי - דרום קרוב</option>
-                <option value="ה">חמישי - שפלה + ירושלים</option>
+                <option value="ד">רביעי - דרום קרוב + ירושלים</option>
+                <option value="ה">חמישי - שפלה (בלי דרום וירושלים)</option>
               </select>
               <select value={chainFilter} onChange={(e) => setChainFilter(e.target.value)}>
                 <option value="all">כל הרשתות</option>
@@ -3040,7 +3406,7 @@ function MainApp() {
                   <small>
                     פתיחה {b.opening}
                     {b.address ? ` • ${b.address}` : ' • חסרה כתובת'}
-                    {b.phone ? ` • ${b.phone}` : ''}
+                    {b.phone ? <> • <bdi dir="ltr">{b.phone}</bdi></> : null}
                   </small>
 
                   <div className="tag-row" style={{ marginTop: 4 }}>

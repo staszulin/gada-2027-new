@@ -1469,3 +1469,27 @@ nav button{font-size:13.5px;padding:12px 2px;white-space:nowrap}
 .cloud-backups{display:flex;flex-direction:column;gap:6px;margin:12px 0;padding:10px;border:1px solid var(--line2,#2b3a63);border-radius:12px}
 .cloud-backups small{color:var(--muted,#94a3b8)}
 .cloud-backup-list{display:flex;flex-wrap:wrap;gap:6px}
+
+/* contractor truck */
+.truck-switch{display:flex;gap:8px;margin:10px 0}
+.truck-switch button{flex:1;min-height:44px;border-radius:12px;border:1px solid rgba(255,255,255,.14);background:transparent;color:var(--text);font:inherit;font-weight:700}
+.truck-switch button.on{background:var(--accent,#4a86ff);border-color:transparent;color:#fff}
+.truck-switch button.add{border-style:dashed;color:var(--muted)}
+.truck-switch small{font-weight:400;opacity:.85;margin-right:4px}
+.qa-truck{display:flex;align-items:center;gap:6px;padding-top:10px;color:var(--muted);font-size:14px}
+.qa-truck .chip{min-height:36px;padding:0 12px;border-radius:999px;border:1px solid rgba(255,255,255,.12);background:transparent;color:var(--muted);font-size:14px}
+.qa-truck .chip.on{background:var(--accent,#4a86ff);color:#fff;border-color:transparent}
+.dd-trucks{display:block;font-size:13px;font-weight:400;color:var(--muted);margin-top:2px}
+.truck-tag.contractor{background:rgba(245,185,66,.18);border-color:rgba(245,185,66,.5)}
+
+/* per-order merchandiser / early-morning toggles */
+.tag.tag-btn { border: 1px solid transparent; cursor: pointer; font: inherit; }
+.tag.tag-btn.tag-neutral { border-color: rgba(10, 26, 58, 0.18); }
+
+/* merchandiser WhatsApp message */
+.merch-msg { margin: 8px 0; }
+.merch-panel { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid rgba(10, 26, 58, 0.15); border-radius: 12px; background: #fff; }
+.merch-panel label { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.merch-panel textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 14px; line-height: 1.5; direction: rtl; padding: 8px; border-radius: 8px; border: 1px solid rgba(10, 26, 58, 0.2); }
+.merch-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.merch-panel small { color: #64748b; }

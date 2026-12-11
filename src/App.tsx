@@ -36,6 +36,8 @@ export type Branch = {
   arriveFrom?: string;
 };
 
+export type TruckId = 'main' | 'contractor';
+
 export type ZoneId = 'north' | 'sharon' | 'center' | 'jer' | 'south' | 'far';
 
 export type WeeklyOrder = {
@@ -55,6 +57,11 @@ export type WeeklyOrder = {
   failReason?: string;
   statusAt?: string;
   loaded?: boolean;
+  // which truck carries it: the main truck, or the contractor's truck added for that day
+  truck?: TruckId;
+  // per-order overrides; absent means the branch's own setting
+  merch?: boolean;
+  early?: boolean;
 };
 
 type ParsedWaLine = {
@@ -70,6 +77,12 @@ type ParsedWaLine = {
 };
 
 const BRANCHES_STORAGE_KEY = 'gada_branches_live_v5';
+
+// The names Stas uses for some branches, so quick add finds them (by branch id)
+const BRANCH_ALIASES: Record<string, string[]> = {
+  'b-052': ['מקס קרית אליעזר', 'קרית אליעזר'], // מקס סטוק חיפה, רוטשילד 16
+  'b-336': ['ביג מקס חיפה', 'חלוצי התעשייה'], // מקס סטוק קרית חיים, חלוצי התעשיה 71, חיפה
+};
 const ORDERS_STORAGE_KEY = 'gada_weekly_orders_v5';
 
 const DAYS_LIST: DayCode[] = ['א', 'ב', 'ג', 'ד', 'ה'];
@@ -359,6 +372,12 @@ function orderDayFor(b: { city: string; zone?: ZoneId; day: DayCode }): DayCode 
 const DAY_STOP_LIMIT = 10;
 const DAY_STOP_MAX = 11;
 
+const CONTRACTOR_DAYS_KEY = 'gada_contractor_days_v1';
+const TRUCK_LABELS: Record<TruckId, string> = { main: 'משאית ראשית', contractor: 'משאית קבלן' };
+function truckOf(o: Pick<WeeklyOrder, 'truck'>): TruckId {
+  return o.truck === 'contractor' ? 'contractor' : 'main';
+}
+
 // No south run on Thursday, ever (near south and far south).
 function isSouthZone(z: ZoneId): boolean {
   return z === 'south' || z === 'far';
@@ -591,29 +610,38 @@ function buildSmartRoute(
     };
   }
 
-  let startStop: Branch | undefined =
+  const manualStart: Branch | undefined =
     candidates.find((b) => b.id === customStartId) || candidates.find((b) => b.stopPosition === 'first');
+  // Stops approved to drop early (standing approval on the branch, or this order's exception)
+  // all go at the start of the line. Nearest to Katzrin first, then each next nearest,
+  // so Safed comes before Afula when both are on the same day.
+  const earlyChain: Branch[] = [];
+  {
+    let from = manualStart ? manualStart.city : 'קצרין';
+    const pool = candidates.filter((b) => b.earlyDropoff && b.id !== manualStart?.id);
+    while (pool.length > 0) {
+      const here = from;
+      pool.sort((a, b) => calcRoadKm(here, a.city) - calcRoadKm(here, b.city));
+      const next = pool.shift()!;
+      earlyChain.push(next);
+      from = next.city;
+    }
+  }
+
+  let startStop: Branch | undefined = manualStart;
   let startReason = '';
 
   if (startStop) {
     startReason = `בחירה ידנית שלך: ${startStop.name}`;
+  } else if (earlyChain.length > 0) {
+    startStop = earlyChain.shift()!;
+    startReason =
+      earlyChain.length > 0
+        ? `אישור להוריד מוקדם: ${[startStop, ...earlyChain].map((b) => b.name).join(', ')}, לפי הסדר מקצרין`
+        : `${startStop.name} — אישור להוריד מוקדם (פריקה לפני הפתיחה בלי להמתין)`;
   } else {
-    const earlyDrops = candidates.filter((b) => b.earlyDropoff);
     const earlyOpenings = candidates.filter((b) => b.opening && b.opening <= '07:30');
-
-    if (earlyDrops.length > 0) {
-      if (day === 'ה') {
-        const tzfatEarly = earlyDrops.find((b) => b.city === 'צפת');
-        startStop =
-          tzfatEarly ||
-          [...earlyDrops].sort((a, b) => calcRoadKm('קצרין', b.city) - calcRoadKm('קצרין', a.city))[0];
-      } else {
-        startStop = [...earlyDrops].sort(
-          (a, b) => calcRoadKm('קצרין', b.city) - calcRoadKm('קצרין', a.city)
-        )[0];
-      }
-      startReason = `${startStop.name} — מאושרת השארה מוקדמת בלי חתימה (פריקה לפני 08:00 בלי להמתין)`;
-    } else if (day === 'ה' && candidates.some((b) => b.city === 'צפת')) {
+    if (day === 'ה' && candidates.some((b) => b.city === 'צפת')) {
       startStop = [...candidates.filter((b) => b.city === 'צפת')].sort((a, b) => a.priority - b.priority)[0];
       startReason = `${startStop.name} — פתיחת ציר צפון בבוקר לפני הירידה לשרון`;
     } else if (earlyOpenings.length > 0) {
@@ -627,7 +655,15 @@ function buildSmartRoute(
     }
   }
 
-  const remainingAfterStart = candidates.filter((b) => b.id !== startStop!.id);
+  const prefix: Branch[] = [startStop, ...earlyChain];
+  const prefixIds = new Set(prefix.map((b) => b.id));
+  const remainingAfterStart = candidates.filter((b) => !prefixIds.has(b.id));
+  if (remainingAfterStart.length === 0) {
+    let onlyKm = calcRoadKm('קצרין', prefix[0].city);
+    for (let i = 0; i < prefix.length - 1; i++) onlyKm += calcRoadKm(prefix[i].city, prefix[i + 1].city);
+    onlyKm += calcRoadKm(prefix[prefix.length - 1].city, 'קצרין');
+    return { ordered: prefix, startReason, endReason: 'כל התחנות עם אישור להוריד מוקדם', totalKm: onlyKm };
+  }
   let endStop: Branch | undefined =
     remainingAfterStart.find((b) => b.id === customEndId) ||
     remainingAfterStart.find((b) => b.stopPosition === 'last');
@@ -648,7 +684,7 @@ function buildSmartRoute(
   }
 
   const middlePool = remainingAfterStart.filter((b) => b.id !== endStop!.id);
-  const ordered: Branch[] = [startStop];
+  const ordered: Branch[] = [...prefix];
   const unvisited = [...middlePool];
 
   while (unvisited.length > 0) {
@@ -665,7 +701,7 @@ function buildSmartRoute(
 
   ordered.push(endStop);
 
-  // 2-opt: improve the middle of the route, keeping first and last stops fixed
+  // 2-opt: improve the middle of the route, keeping the early stops at the start and the last stop fixed
   const pathKm = (arr: Branch[]) => {
     let k = calcRoadKm('קצרין', arr[0].city);
     for (let i = 0; i < arr.length - 1; i++) k += calcRoadKm(arr[i].city, arr[i + 1].city);
@@ -678,7 +714,7 @@ function buildSmartRoute(
   while (improved && guard < 60) {
     improved = false;
     guard++;
-    for (let i = 1; i < ordered.length - 2; i++) {
+    for (let i = prefix.length; i < ordered.length - 2; i++) {
       for (let j = i + 1; j < ordered.length - 1; j++) {
         const delta =
           dd(ordered[i - 1], ordered[j]) + dd(ordered[i], ordered[j + 1]) -
@@ -1021,6 +1057,9 @@ function normalizeOrderRemote(r: Record<string, unknown>, i: number): WeeklyOrde
     failReason: r.failReason ? String(r.failReason) : undefined,
     statusAt: r.statusAt ? String(r.statusAt) : undefined,
     loaded: r.loaded ? true : undefined,
+    truck: r.truck === 'contractor' ? 'contractor' : undefined,
+    merch: typeof r.merch === 'boolean' ? r.merch : undefined,
+    early: typeof r.early === 'boolean' ? r.early : undefined,
   } as WeeklyOrder;
 }
 
@@ -1067,6 +1106,20 @@ function MainApp() {
     return map[today] || 'ה';
   });
 
+  // days that also run the contractor's truck (each truck has its own stops and its own 10-stop limit)
+  const [contractorDaysSet, setContractorDaysSet] = useState<DayCode[]>(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(CONTRACTOR_DAYS_KEY) || '[]');
+      return Array.isArray(raw) ? raw.filter((d) => DAYS_LIST.includes(d)) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [selectedTruck, setSelectedTruck] = useState<TruckId>('main');
+  const [quickTruck, setQuickTruck] = useState<TruckId>('main');
+  const [quickMerch, setQuickMerch] = useState(false);
+  const [quickEarly, setQuickEarly] = useState(false);
+
   const [waRawText, setWaRawText] = useState('');
   const [orderBranchInput, setOrderBranchInput] = useState('');
   const [orderCityInput, setOrderCityInput] = useState('');
@@ -1074,11 +1127,12 @@ function MainApp() {
   const [lastAssignedMsg, setLastAssignedMsg] = useState('');
   const [lastAdded, setLastAdded] = useState<{ orderId: string; branchId: string } | null>(null);
 
-  const [departureTime, setDepartureTime] = useState<string>('04:30');
+  const [departureByTruck, setDepartureByTruck] = useState<Record<TruckId, string>>({ main: '04:30', contractor: '04:30' });
   const [onlyActiveToday, setOnlyActiveToday] = useState<boolean>(true);
   const [customStartId, setCustomStartId] = useState<string>('');
   const [customEndId, setCustomEndId] = useState<string>('');
   const [copiedRouteToast, setCopiedRouteToast] = useState<string>('');
+  const [merchDraft, setMerchDraft] = useState<string | null>(null);
   const [nowClock, setNowClock] = useState<string>(() => {
     const d = new Date();
     return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -1807,8 +1861,9 @@ function MainApp() {
     if (chainToks.length === 0 && cityToks.length === 0) return [];
     return branches
       .filter((b) => {
-        const chainHay = `${b.chain} ${b.name}`;
-        const cityHay = `${b.city} ${b.address || ''} ${b.name}`;
+        const aka = (BRANCH_ALIASES[b.id] || []).join(' ');
+        const chainHay = `${b.chain} ${b.name} ${aka}`;
+        const cityHay = `${b.city} ${b.address || ''} ${b.name} ${aka}`;
         return chainToks.every((t) => chainHay.includes(t)) && cityToks.every((t) => cityHay.includes(t));
       })
       .sort((a, b) => a.city.localeCompare(b.city, 'he') || a.name.localeCompare(b.name, 'he'));
@@ -1822,29 +1877,81 @@ function MainApp() {
     return m;
   }, [weeklyOrders]);
 
-  const stopsByDay = useMemo(() => {
+  const stopsByDayTruck = useMemo(() => {
     const m: Record<string, Set<string>> = {};
     weeklyOrders.forEach((o) => {
       if (o.delivered || o.status) return;
-      (m[o.day] = m[o.day] || new Set()).add(o.branchId);
+      const k = `${o.day}|${truckOf(o)}`;
+      (m[k] = m[k] || new Set()).add(o.branchId);
     });
-    const out = {} as Record<DayCode, number>;
-    DAYS_LIST.forEach((d) => {
-      out[d] = m[d] ? m[d].size : 0;
-    });
-    return out;
+    return (d: DayCode, t: TruckId) => (m[`${d}|${t}`] ? m[`${d}|${t}`].size : 0);
   }, [weeklyOrders]);
 
-  // Region day first; a center order goes to the other center day when the first is full.
-  function slotDayFor(b: Pick<Branch, 'id' | 'city' | 'zone' | 'day'>): DayCode {
-    let day = safeDayFor(b, orderDayFor(b));
-    const isNewStop = (d: DayCode) => !weeklyOrders.some((o) => o.day === d && o.branchId === b.id && !o.delivered && !o.status);
-    const load = (d: DayCode) => stopsByDay[d] + (isNewStop(d) ? 1 : 0);
-    if (zoneOfBranch(b) === 'center' && load(day) > DAY_STOP_LIMIT) {
-      const other = CENTER_DAYS.find((d) => d !== day && load(d) <= DAY_STOP_LIMIT);
-      if (other) day = other;
+  const contractorOn = useMemo(() => {
+    const on = new Set<DayCode>(contractorDaysSet);
+    weeklyOrders.forEach((o) => {
+      if (truckOf(o) === 'contractor') on.add(o.day);
+    });
+    return (d: DayCode) => on.has(d);
+  }, [contractorDaysSet, weeklyOrders]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CONTRACTOR_DAYS_KEY, JSON.stringify(contractorDaysSet));
+    } catch {
+      /* storage full or blocked: the contractor truck still shows on days that have its orders */
     }
-    return day;
+  }, [contractorDaysSet]);
+
+  useEffect(() => {
+    if (selectedTruck === 'contractor' && !contractorOn(selectedDay)) setSelectedTruck('main');
+  }, [selectedDay, selectedTruck, contractorOn]);
+
+  function addContractorTruck(d: DayCode) {
+    setContractorDaysSet((prev) => (prev.includes(d) ? prev : [...prev, d]));
+    setSelectedTruck('contractor');
+  }
+
+  function removeContractorTruck(d: DayCode) {
+    if (weeklyOrders.some((o) => o.day === d && truckOf(o) === 'contractor')) return;
+    setContractorDaysSet((prev) => prev.filter((x) => x !== d));
+    setSelectedTruck('main');
+  }
+
+  function setOrderTruck(orderId: string, t: TruckId) {
+    setWeeklyOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, truck: t === 'contractor' ? 'contractor' : undefined } : o)));
+  }
+
+  // merchandiser / early-morning for this order only (the branch setting stays the default)
+  function setOrderFlag(orderId: string, field: 'merch' | 'early', value: boolean) {
+    setWeeklyOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, [field]: value } : o)));
+  }
+
+  // Region day first. On that day the order goes to the chosen truck; if the main truck is
+  // full and the day has a contractor truck with room, it goes there. A center order moves
+  // to the other center day only when neither truck on the first day has room.
+  function slotFor(b: Pick<Branch, 'id' | 'city' | 'zone' | 'day'>, want: TruckId = quickTruck): { day: DayCode; truck: TruckId } {
+    const isNewStop = (d: DayCode, t: TruckId) =>
+      !weeklyOrders.some((o) => o.day === d && truckOf(o) === t && o.branchId === b.id && !o.delivered && !o.status);
+    const load = (d: DayCode, t: TruckId) => stopsByDayTruck(d, t) + (isNewStop(d, t) ? 1 : 0);
+    const pick = (d: DayCode): TruckId | null => {
+      if (want === 'contractor') return load(d, 'contractor') <= DAY_STOP_LIMIT ? 'contractor' : null;
+      if (load(d, 'main') <= DAY_STOP_LIMIT) return 'main';
+      if (contractorOn(d) && load(d, 'contractor') <= DAY_STOP_LIMIT) return 'contractor';
+      return null;
+    };
+    const day = safeDayFor(b, orderDayFor(b));
+    const t = pick(day);
+    if (t) return { day, truck: t };
+    if (zoneOfBranch(b) === 'center') {
+      const other = CENTER_DAYS.find((d) => d !== day && pick(d));
+      if (other) return { day: other, truck: pick(other) as TruckId };
+    }
+    return { day, truck: want };
+  }
+
+  function slotDayFor(b: Pick<Branch, 'id' | 'city' | 'zone' | 'day'>): DayCode {
+    return slotFor(b).day;
   }
 
   function addOrderFor(existing: Branch | null) {
@@ -1854,10 +1961,13 @@ function MainApp() {
 
     let targetBranch: Branch;
     let assignedDay: DayCode;
+    let assignedTruck: TruckId = 'main';
 
     if (existing) {
       targetBranch = existing;
-      assignedDay = slotDayFor(existing);
+      const slot = slotFor(existing);
+      assignedDay = slot.day;
+      assignedTruck = slot.truck;
       setBranches((prev) =>
         prev.map((b) =>
           b.id === existing.id
@@ -1868,7 +1978,9 @@ function MainApp() {
     } else {
       const homeDay = safeDayFor({ city: rawCity }, inferFixedDayByCity(rawCity, branches));
       const newId = `b-auto-${Date.now()}`;
-      assignedDay = slotDayFor({ id: newId, city: rawCity, day: homeDay });
+      const slot = slotFor({ id: newId, city: rawCity, day: homeDay });
+      assignedDay = slot.day;
+      assignedTruck = slot.truck;
       const newBranch: Branch = {
         id: newId,
         chain: rawChain.split(' ')[0] || 'כללי',
@@ -1914,28 +2026,36 @@ function MainApp() {
       returnsNote: targetBranch.returnsNote || '',
       orderNote: '',
       delivered: false,
+      truck: assignedTruck === 'contractor' ? 'contractor' : undefined,
+      merch: quickMerch || undefined,
+      early: quickEarly || undefined,
     };
 
     setWeeklyOrders((prev) => [newOrder, ...prev]);
+    if (assignedTruck === 'contractor') addContractorTruck(assignedDay);
+    else setSelectedTruck('main');
     setLastAdded({ orderId: newOrder.id, branchId: targetBranch.id });
     const alreadyThere = weeklyOrders.some(
-      (o) => o.day === assignedDay && o.branchId === targetBranch.id && !o.delivered && !o.status
+      (o) => o.day === assignedDay && truckOf(o) === assignedTruck && o.branchId === targetBranch.id && !o.delivered && !o.status
     );
-    const stopsAfter = stopsByDay[assignedDay] + (alreadyThere ? 0 : 1);
+    const stopsAfter = stopsByDayTruck(assignedDay, assignedTruck) + (alreadyThere ? 0 : 1);
+    const truckNote = assignedTruck === 'contractor' || contractorOn(assignedDay) ? `, ${TRUCK_LABELS[assignedTruck]}` : '';
     const loadNote =
       stopsAfter > DAY_STOP_MAX
-        ? ` ⚠️ יום ${DAY_SHORT_LABELS[assignedDay]} עם ${stopsAfter} עצירות, יותר מ־${DAY_STOP_MAX}. כדאי להעביר משהו ליום אחר`
+        ? ` ⚠️ ${stopsAfter} עצירות, יותר מ־${DAY_STOP_MAX}. אפשר להוסיף משאית קבלן או להעביר משהו ליום אחר`
         : stopsAfter > DAY_STOP_LIMIT
-        ? ` ⚠️ יום ${DAY_SHORT_LABELS[assignedDay]} עם ${stopsAfter} עצירות`
-        : ` (${stopsAfter} עצירות ביום הזה)`;
+        ? ` ⚠️ ${stopsAfter} עצירות במשאית הזו`
+        : ` (${stopsAfter} עצירות במשאית הזו)`;
     setLastAssignedMsg(
-      `✅ ${targetBranch.name} נכנס ליום ${DAY_SHORT_LABELS[assignedDay]} • ${orderPalletsInput} משטחים${loadNote}`
+      `✅ ${targetBranch.name} נכנס ליום ${DAY_SHORT_LABELS[assignedDay]}${truckNote} • ${orderPalletsInput} משטחים${quickMerch ? ' • 👷 סדרן' : ''}${quickEarly ? ' • 🌅 מוקדם' : ''}${loadNote}`
     );
     handleDayChange(assignedDay);
 
     // keep the chain so the next branch of the same chain is one tap away
     setOrderCityInput('');
     setOrderPalletsInput(1);
+    setQuickMerch(false);
+    setQuickEarly(false);
   }
 
   function undoLastAdded() {
@@ -2310,19 +2430,44 @@ function MainApp() {
     [branches, selectedDay]
   );
 
+  const departureTime = departureByTruck[selectedTruck];
+  const setDepartureTime = (v: string) => setDepartureByTruck((p) => ({ ...p, [selectedTruck]: v }));
+
   const orderBranchIdsForDay = useMemo(
-    () => new Set(weeklyOrders.filter((o) => o.day === selectedDay).map((o) => o.branchId)),
-    [weeklyOrders, selectedDay]
+    () =>
+      new Set(
+        weeklyOrders.filter((o) => o.day === selectedDay && truckOf(o) === selectedTruck).map((o) => o.branchId)
+      ),
+    [weeklyOrders, selectedDay, selectedTruck]
   );
 
   const activeDayCount = orderBranchIdsForDay.size;
 
+  // order marks for the selected day and truck, by branch (any order of the branch counts)
+  const orderMarksByBranch = useMemo(() => {
+    const m = new Map<string, { merch?: boolean; early?: boolean }>();
+    weeklyOrders
+      .filter((o) => o.day === selectedDay && truckOf(o) === selectedTruck)
+      .forEach((o) => {
+        const cur = m.get(o.branchId) || {};
+        if (o.merch !== undefined) cur.merch = (cur.merch ?? false) || o.merch;
+        if (o.early !== undefined) cur.early = (cur.early ?? false) || o.early;
+        m.set(o.branchId, cur);
+      });
+    return m;
+  }, [weeklyOrders, selectedDay, selectedTruck]);
+
   const branchesForRouting = useMemo(() => {
-    if (onlyActiveToday) {
-      return branches.filter((b) => orderBranchIdsForDay.has(b.id));
-    }
-    return dayBranchesAll;
-  }, [branches, dayBranchesAll, onlyActiveToday, orderBranchIdsForDay]);
+    const base = onlyActiveToday ? branches.filter((b) => orderBranchIdsForDay.has(b.id)) : dayBranchesAll;
+    return base.map((b) => {
+      const mk = orderMarksByBranch.get(b.id);
+      if (!mk) return b;
+      const out = { ...b };
+      if (mk.merch !== undefined) out.needsMerchandiser = mk.merch;
+      if (mk.early !== undefined) out.earlyDropoff = mk.early;
+      return out;
+    });
+  }, [branches, dayBranchesAll, onlyActiveToday, orderBranchIdsForDay, orderMarksByBranch]);
 
   const smartRoute = useMemo(
     () => buildSmartRoute(branchesForRouting, selectedDay, customStartId, customEndId),
@@ -2376,7 +2521,7 @@ function MainApp() {
   const runStops = useMemo(() => {
     const byBranch = new Map<string, WeeklyOrder[]>();
     weeklyOrders
-      .filter((o) => o.day === selectedDay)
+      .filter((o) => o.day === selectedDay && truckOf(o) === selectedTruck)
       .forEach((o) => byBranch.set(o.branchId, [...(byBranch.get(o.branchId) || []), o]));
     return stopsWithEta
       .map((st, idx) => ({ ...st, num: idx + 1, orders: byBranch.get(st.branch.id) || [] }))
@@ -2398,7 +2543,7 @@ function MainApp() {
           hasReturns: st.orders.some((o) => o.hasReturns) || st.branch.hasReturns,
         };
       });
-  }, [stopsWithEta, weeklyOrders, selectedDay]);
+  }, [stopsWithEta, weeklyOrders, selectedDay, selectedTruck]);
 
   const runCounts = useMemo(() => {
     const done = runStops.filter((s) => s.status === 'done');
@@ -2416,7 +2561,7 @@ function MainApp() {
 
   const reportText = useMemo(() => {
     const lines = [
-      `📋 דוח חלוקה • יום ${DAY_SHORT_LABELS[selectedDay]}`,
+      `📋 דוח חלוקה • יום ${DAY_SHORT_LABELS[selectedDay]}${contractorOn(selectedDay) ? ` • ${TRUCK_LABELS[selectedTruck]}` : ''}`,
       `✅ סופק: ${runCounts.done} מתוך ${runCounts.total} • ${runCounts.palletsDone} משטחים`,
     ];
     if (runCounts.failed > 0) {
@@ -2430,7 +2575,7 @@ function MainApp() {
       runStops.filter((s) => s.status === 'open').forEach((s) => lines.push(`• ${s.branch.name}, ${s.branch.city}`));
     }
     return lines.join('\n');
-  }, [runStops, runCounts, selectedDay]);
+  }, [runStops, runCounts, selectedDay, selectedTruck, contractorOn]);
 
   async function copyReport() {
     try {
@@ -2449,6 +2594,40 @@ function MainApp() {
   const totalPalletsInRoute = smartRoute.ordered.reduce((sum, b) => sum + (b.pallets || 0), 0);
   const euroStopsInRoute = smartRoute.ordered.filter((b) => b.requiresEuroPallet).length;
   const returnStopsInRoute = smartRoute.ordered.filter((b) => b.hasReturns).length;
+
+  // WhatsApp message for the merchandisers: only stops marked סדרן, in route order, with a time window
+  const merchStops = useMemo(
+    () => stopsWithEta.map((st, idx) => ({ ...st, idx })).filter((st) => st.branch.needsMerchandiser),
+    [stopsWithEta]
+  );
+  const merchMessage = useMemo(() => {
+    if (merchStops.length === 0) return '';
+    const hm = (mins: number) => {
+      const w = ((mins % 1440) + 1440) % 1440;
+      return `${Math.floor(w / 60)}:${String(w % 60).padStart(2, '0')}`;
+    };
+    const truckNote = contractorOn(selectedDay) ? ` • ${TRUCK_LABELS[selectedTruck]}` : '';
+    const lines: string[] = [`👷 *סדרנים • יום ${DAY_SHORT_LABELS[selectedDay]}${truckNote}*`, ''];
+    merchStops.forEach((st) => {
+      const arrive = parseTimeToMinutes(st.eta);
+      const from = Math.floor((arrive - 30) / 30) * 30;
+      const to = from + 60;
+      const nextDay = st.dayOffset > 0 ? ' (למחרת)' : '';
+      const name = BRANCH_ALIASES[st.branch.id]?.[0] || st.branch.name;
+      lines.push(
+        st.idx === 0
+          ? `*${name}* יורד ראשון בערך בשעה בין ${hm(from)} ל-${hm(to)}${nextDay}`
+          : `*${name}* יגיע המשטח סביב השעה ${hm(from)} ל-${hm(to)}${nextDay}`
+      );
+      if (st.branch.address) lines.push(`📍 ${st.branch.address}`);
+    });
+    return lines.join('\n');
+  }, [merchStops, selectedDay, selectedTruck, contractorOn, departureTime]);
+
+  // a new day, truck or departure time starts a fresh draft
+  useEffect(() => {
+    setMerchDraft((d) => (d === null ? null : merchMessage));
+  }, [merchMessage]);
 
   const whatsAppRouteText = useMemo(() => {
     if (stopsWithEta.length === 0) return '';
@@ -2749,9 +2928,9 @@ function MainApp() {
                   }
                 />
                 <span>
-                  <b>🟢 השארה מוקדמת בלי חתימה על תעודת משלוח</b>
+                  <b>🌅 אישור קבוע להוריד מוקדם</b>
                   <br />
-                  <small>הסוכן ישבץ סניף זה בתחילת הבוקר לפני הפתיחה</small>
+                  <small>בלי חתימה, לפני הפתיחה. הסוכן ישבץ את הסניף בתחילת הקו, וכמה סניפים כאלה לפי הסדר מקצרין</small>
                 </span>
               </label>
 
@@ -2878,6 +3057,21 @@ function MainApp() {
                   <button type="button" onClick={() => setOrderPalletsInput(orderPalletsInput + 1)}>+</button>
                 </div>
               </div>
+              <div className="qa-truck">
+                <span>משאית:</span>
+                <button type="button" className={`chip ${quickTruck === 'main' ? 'on' : ''}`} onClick={() => setQuickTruck('main')}>
+                  🚚 ראשית
+                </button>
+                <button type="button" className={`chip ${quickTruck === 'contractor' ? 'on' : ''}`} onClick={() => setQuickTruck('contractor')}>
+                  🚛 קבלן
+                </button>
+                <button type="button" className={`chip ${quickMerch ? 'on' : ''}`} aria-pressed={quickMerch} onClick={() => setQuickMerch(!quickMerch)}>
+                  👷 סדרן
+                </button>
+                <button type="button" className={`chip ${quickEarly ? 'on' : ''}`} aria-pressed={quickEarly} onClick={() => setQuickEarly(!quickEarly)}>
+                  🌅 מוקדם
+                </button>
+              </div>
               <div className="qa-chains">
                 {orderChains.map((c) => (
                   <button
@@ -2897,6 +3091,7 @@ function MainApp() {
                     <button key={b.id} type="button" className="qa-item" onClick={() => addOrderFor(b)}>
                       <b>{b.name}</b>
                       <span>
+                        {BRANCH_ALIASES[b.id] ? `"${BRANCH_ALIASES[b.id][0]}" • ` : ''}
                         {b.city}
                         {b.address ? ` • ${b.address}` : ''}
                         {openOrderDayByBranch[b.id] ? ` • כבר בלוח ביום ${DAY_SHORT_LABELS[openOrderDayByBranch[b.id]]}` : ''}
@@ -2968,14 +3163,22 @@ function MainApp() {
               <div className="zm-row zm-total">
                 <span className="zm-zone">עצירות (עד {DAY_STOP_LIMIT})</span>
                 {DAYS_LIST.map((d) => {
-                  const st = stopsByDay[d];
+                  const st = Math.max(stopsByDayTruck(d, 'main'), stopsByDayTruck(d, 'contractor'));
+                  const hasC = contractorOn(d);
                   const pl = weeklyOrders.filter((o) => o.day === d).reduce((sum, o) => sum + o.pallets, 0);
                   return (
                     <span
                       key={d}
                       className={`zm-cell ${st > DAY_STOP_MAX ? 'over' : st > DAY_STOP_LIMIT ? 'warn' : ''}`}
                     >
-                      <b>{st ? `${st}/${DAY_STOP_LIMIT}` : ''}</b>
+                      <b>
+                        {hasC
+                          ? `${stopsByDayTruck(d, 'main')}+${stopsByDayTruck(d, 'contractor')}`
+                          : st
+                          ? `${st}/${DAY_STOP_LIMIT}`
+                          : ''}
+                      </b>
+                      {hasC && <small>🚛 קבלן</small>}
                       {pl > 0 && <small>{pl} מש׳</small>}
                     </span>
                   );
@@ -2993,7 +3196,22 @@ function MainApp() {
                 <h2>
                   יום {DAY_SHORT_LABELS[selectedDay]} • {weeklyOrders.filter((o) => o.day === selectedDay).length} הזמנות •{' '}
                   {weeklyOrders.filter((o) => o.day === selectedDay).reduce((sum, o) => sum + o.pallets, 0)} משטחים
+                  <small className="dd-trucks">
+                    🚚 ראשית {stopsByDayTruck(selectedDay, 'main')}/{DAY_STOP_LIMIT}
+                    {contractorOn(selectedDay) && <> • 🚛 קבלן {stopsByDayTruck(selectedDay, 'contractor')}/{DAY_STOP_LIMIT}</>}
+                  </small>
                 </h2>
+                {contractorOn(selectedDay) ? (
+                  !weeklyOrders.some((o) => o.day === selectedDay && truckOf(o) === 'contractor') && (
+                    <button type="button" className="btn btn-xs" onClick={() => removeContractorTruck(selectedDay)}>
+                      הסר משאית קבלן
+                    </button>
+                  )
+                ) : (
+                  <button type="button" className="btn btn-xs" onClick={() => addContractorTruck(selectedDay)}>
+                    + משאית קבלן
+                  </button>
+                )}
                 <button
                   type="button"
                   className="btn btn-gold btn-sm"
@@ -3028,8 +3246,9 @@ function MainApp() {
                       {zoneOrders.map((ord) => {
                                 const branchInfo = branches.find((b) => b.id === ord.branchId);
                                 const isEuro = Boolean(branchInfo?.requiresEuroPallet);
-                                const isMerch = Boolean(branchInfo?.needsMerchandiser);
-                                const isEarly = Boolean(branchInfo?.earlyDropoff);
+                                const isMerch = ord.merch ?? Boolean(branchInfo?.needsMerchandiser);
+                                const branchEarly = Boolean(branchInfo?.earlyDropoff);
+                                const isEarlyMorning = ord.early ?? branchEarly;
                                 const hasRet = ord.hasReturns || Boolean(branchInfo?.hasReturns);
 
                                 return (
@@ -3052,14 +3271,24 @@ function MainApp() {
                                     )}
 
                                     <div className="tag-row">
-                                      <span className={`tag ${isMerch ? 'tag-merch' : 'tag-neutral'}`}>
+                                      <button
+                                        type="button"
+                                        className={`tag tag-btn ${isMerch ? 'tag-merch' : 'tag-neutral'}`}
+                                        aria-pressed={isMerch}
+                                        onClick={() => setOrderFlag(ord.id, 'merch', !isMerch)}
+                                      >
                                         {isMerch ? '👷 סדרן: כן' : 'סדרן: לא'}
-                                      </span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className={`tag tag-btn ${isEarlyMorning ? 'tag-early' : 'tag-neutral'}`}
+                                        aria-pressed={isEarlyMorning}
+                                        onClick={() => setOrderFlag(ord.id, 'early', !isEarlyMorning)}
+                                      >
+                                        {isEarlyMorning ? (branchEarly ? '🌅 מוקדם: קבוע' : '🌅 מוקדם: חריג') : 'מוקדם: לא'}
+                                      </button>
                                       {hasRet && (
                                         <span className="tag tag-returns">🔄 יש החזרות</span>
-                                      )}
-                                      {isEarly && (
-                                        <span className="tag tag-early">🟢 בלי חתימה</span>
                                       )}
                                     </div>
 
@@ -3081,6 +3310,16 @@ function MainApp() {
                                     )}
 
                                     <div className="order-move-row">
+                                      {contractorOn(ord.day) && (
+                                        <button
+                                          type="button"
+                                          className={`btn btn-xs truck-tag ${truckOf(ord) === 'contractor' ? 'contractor' : ''}`}
+                                          onClick={() => setOrderTruck(ord.id, truckOf(ord) === 'contractor' ? 'main' : 'contractor')}
+                                          aria-label="העבר משאית"
+                                        >
+                                          {truckOf(ord) === 'contractor' ? '🚛 קבלן' : '🚚 ראשית'} ⇄
+                                        </button>
+                                      )}
                                       <select
                                         className="order-day-select"
                                         aria-label="שנה יום הזמנה"
@@ -3268,6 +3507,59 @@ function MainApp() {
                 </button>
               ))}
             </div>
+            <div className="truck-switch">
+              <button type="button" className={selectedTruck === 'main' ? 'on' : ''} onClick={() => setSelectedTruck('main')}>
+                🚚 ראשית <small>{stopsByDayTruck(selectedDay, 'main')}/{DAY_STOP_LIMIT}</small>
+              </button>
+              {contractorOn(selectedDay) ? (
+                <button type="button" className={selectedTruck === 'contractor' ? 'on' : ''} onClick={() => setSelectedTruck('contractor')}>
+                  🚛 קבלן <small>{stopsByDayTruck(selectedDay, 'contractor')}/{DAY_STOP_LIMIT}</small>
+                </button>
+              ) : (
+                <button type="button" className="add" onClick={() => addContractorTruck(selectedDay)}>
+                  + משאית קבלן
+                </button>
+              )}
+            </div>
+            {merchStops.length > 0 && (
+              <div className="merch-msg">
+                {merchDraft === null ? (
+                  <button type="button" className="btn btn-merch" onClick={() => setMerchDraft(merchMessage)}>
+                    👷 הודעה לסדרנים ({merchStops.length})
+                  </button>
+                ) : (
+                  <div className="merch-panel">
+                    <label>
+                      שעת יציאה מקצרין
+                      <input type="time" value={departureTime} onChange={(e) => setDepartureTime(e.target.value)} />
+                    </label>
+                    <textarea
+                      aria-label="הודעה לסדרנים"
+                      value={merchDraft}
+                      rows={Math.min(14, merchDraft.split('\n').length + 1)}
+                      onChange={(e) => setMerchDraft(e.target.value)}
+                    />
+                    <div className="merch-actions">
+                      <a
+                        className="btn btn-done"
+                        href={`https://wa.me/?text=${encodeURIComponent(merchDraft)}`}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        📲 פתח בוואטסאפ
+                      </a>
+                      <button type="button" className="btn" onClick={() => setMerchDraft(merchMessage)}>
+                        ↺ נוסח מקורי
+                      </button>
+                      <button type="button" className="btn" onClick={() => setMerchDraft(null)}>
+                        סגור
+                      </button>
+                    </div>
+                    <small>בוואטסאפ תבחר את הקבוצה ותלחץ שלח. האפליקציה לא שולחת לבד.</small>
+                  </div>
+                )}
+              </div>
+            )}
             <div className="route-hero">
               <div className="rh-summary">
                 {stopsWithEta.length > 0
@@ -3572,6 +3864,20 @@ function MainApp() {
                   <small>{weeklyOrders.filter((o) => o.day === d).length}</small>
                 </button>
               ))}
+            </div>
+            <div className="truck-switch">
+              <button type="button" className={selectedTruck === 'main' ? 'on' : ''} onClick={() => setSelectedTruck('main')}>
+                🚚 ראשית <small>{stopsByDayTruck(selectedDay, 'main')}/{DAY_STOP_LIMIT}</small>
+              </button>
+              {contractorOn(selectedDay) ? (
+                <button type="button" className={selectedTruck === 'contractor' ? 'on' : ''} onClick={() => setSelectedTruck('contractor')}>
+                  🚛 קבלן <small>{stopsByDayTruck(selectedDay, 'contractor')}/{DAY_STOP_LIMIT}</small>
+                </button>
+              ) : (
+                <button type="button" className="add" onClick={() => addContractorTruck(selectedDay)}>
+                  + משאית קבלן
+                </button>
+              )}
             </div>
 
             <div className="run-tabs">
@@ -3909,7 +4215,7 @@ function MainApp() {
                       className={`btn btn-sm ${b.earlyDropoff ? 'btn-done' : ''}`}
                       onClick={() => toggleBranchFlag(b.id, 'earlyDropoff')}
                     >
-                      {b.earlyDropoff ? '🟢 בלי חתימה' : 'חתימה רגילה'}
+                      {b.earlyDropoff ? '🌅 מוקדם: קבוע' : 'מוקדם: לא'}
                     </button>
                     <button
                       type="button"

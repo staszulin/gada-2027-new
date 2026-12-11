@@ -604,29 +604,38 @@ function buildSmartRoute(
     };
   }
 
-  let startStop: Branch | undefined =
+  const manualStart: Branch | undefined =
     candidates.find((b) => b.id === customStartId) || candidates.find((b) => b.stopPosition === 'first');
+  // Stops approved to drop early (standing approval on the branch, or this order's exception)
+  // all go at the start of the line. Nearest to Katzrin first, then each next nearest,
+  // so Safed comes before Afula when both are on the same day.
+  const earlyChain: Branch[] = [];
+  {
+    let from = manualStart ? manualStart.city : 'קצרין';
+    const pool = candidates.filter((b) => b.earlyDropoff && b.id !== manualStart?.id);
+    while (pool.length > 0) {
+      const here = from;
+      pool.sort((a, b) => calcRoadKm(here, a.city) - calcRoadKm(here, b.city));
+      const next = pool.shift()!;
+      earlyChain.push(next);
+      from = next.city;
+    }
+  }
+
+  let startStop: Branch | undefined = manualStart;
   let startReason = '';
 
   if (startStop) {
     startReason = `בחירה ידנית שלך: ${startStop.name}`;
+  } else if (earlyChain.length > 0) {
+    startStop = earlyChain.shift()!;
+    startReason =
+      earlyChain.length > 0
+        ? `אישור להוריד מוקדם: ${[startStop, ...earlyChain].map((b) => b.name).join(', ')}, לפי הסדר מקצרין`
+        : `${startStop.name} — אישור להוריד מוקדם (פריקה לפני הפתיחה בלי להמתין)`;
   } else {
-    const earlyDrops = candidates.filter((b) => b.earlyDropoff);
     const earlyOpenings = candidates.filter((b) => b.opening && b.opening <= '07:30');
-
-    if (earlyDrops.length > 0) {
-      if (day === 'ה') {
-        const tzfatEarly = earlyDrops.find((b) => b.city === 'צפת');
-        startStop =
-          tzfatEarly ||
-          [...earlyDrops].sort((a, b) => calcRoadKm('קצרין', b.city) - calcRoadKm('קצרין', a.city))[0];
-      } else {
-        startStop = [...earlyDrops].sort(
-          (a, b) => calcRoadKm('קצרין', b.city) - calcRoadKm('קצרין', a.city)
-        )[0];
-      }
-      startReason = `${startStop.name} — מאושרת השארה מוקדמת בלי חתימה (פריקה לפני 08:00 בלי להמתין)`;
-    } else if (day === 'ה' && candidates.some((b) => b.city === 'צפת')) {
+    if (day === 'ה' && candidates.some((b) => b.city === 'צפת')) {
       startStop = [...candidates.filter((b) => b.city === 'צפת')].sort((a, b) => a.priority - b.priority)[0];
       startReason = `${startStop.name} — פתיחת ציר צפון בבוקר לפני הירידה לשרון`;
     } else if (earlyOpenings.length > 0) {
@@ -640,7 +649,15 @@ function buildSmartRoute(
     }
   }
 
-  const remainingAfterStart = candidates.filter((b) => b.id !== startStop!.id);
+  const prefix: Branch[] = [startStop, ...earlyChain];
+  const prefixIds = new Set(prefix.map((b) => b.id));
+  const remainingAfterStart = candidates.filter((b) => !prefixIds.has(b.id));
+  if (remainingAfterStart.length === 0) {
+    let onlyKm = calcRoadKm('קצרין', prefix[0].city);
+    for (let i = 0; i < prefix.length - 1; i++) onlyKm += calcRoadKm(prefix[i].city, prefix[i + 1].city);
+    onlyKm += calcRoadKm(prefix[prefix.length - 1].city, 'קצרין');
+    return { ordered: prefix, startReason, endReason: 'כל התחנות עם אישור להוריד מוקדם', totalKm: onlyKm };
+  }
   let endStop: Branch | undefined =
     remainingAfterStart.find((b) => b.id === customEndId) ||
     remainingAfterStart.find((b) => b.stopPosition === 'last');
@@ -661,7 +678,7 @@ function buildSmartRoute(
   }
 
   const middlePool = remainingAfterStart.filter((b) => b.id !== endStop!.id);
-  const ordered: Branch[] = [startStop];
+  const ordered: Branch[] = [...prefix];
   const unvisited = [...middlePool];
 
   while (unvisited.length > 0) {
@@ -678,7 +695,7 @@ function buildSmartRoute(
 
   ordered.push(endStop);
 
-  // 2-opt: improve the middle of the route, keeping first and last stops fixed
+  // 2-opt: improve the middle of the route, keeping the early stops at the start and the last stop fixed
   const pathKm = (arr: Branch[]) => {
     let k = calcRoadKm('קצרין', arr[0].city);
     for (let i = 0; i < arr.length - 1; i++) k += calcRoadKm(arr[i].city, arr[i + 1].city);
@@ -691,7 +708,7 @@ function buildSmartRoute(
   while (improved && guard < 60) {
     improved = false;
     guard++;
-    for (let i = 1; i < ordered.length - 2; i++) {
+    for (let i = prefix.length; i < ordered.length - 2; i++) {
       for (let j = i + 1; j < ordered.length - 1; j++) {
         const delta =
           dd(ordered[i - 1], ordered[j]) + dd(ordered[i], ordered[j + 1]) -
@@ -2440,8 +2457,7 @@ function MainApp() {
       if (!mk) return b;
       const out = { ...b };
       if (mk.merch !== undefined) out.needsMerchandiser = mk.merch;
-      if (mk.early) out.stopPosition = 'first';
-      else if (mk.early === false && b.stopPosition === 'first') out.stopPosition = 'auto';
+      if (mk.early !== undefined) out.earlyDropoff = mk.early;
       return out;
     });
   }, [branches, dayBranchesAll, onlyActiveToday, orderBranchIdsForDay, orderMarksByBranch]);
@@ -2905,9 +2921,9 @@ function MainApp() {
                   }
                 />
                 <span>
-                  <b>🟢 השארה מוקדמת בלי חתימה על תעודת משלוח</b>
+                  <b>🌅 אישור קבוע להוריד מוקדם</b>
                   <br />
-                  <small>הסוכן ישבץ סניף זה בתחילת הבוקר לפני הפתיחה</small>
+                  <small>בלי חתימה, לפני הפתיחה. הסוכן ישבץ את הסניף בתחילת הקו, וכמה סניפים כאלה לפי הסדר מקצרין</small>
                 </span>
               </label>
 
@@ -3223,8 +3239,8 @@ function MainApp() {
                                 const branchInfo = branches.find((b) => b.id === ord.branchId);
                                 const isEuro = Boolean(branchInfo?.requiresEuroPallet);
                                 const isMerch = ord.merch ?? Boolean(branchInfo?.needsMerchandiser);
-                                const isEarlyMorning = ord.early ?? branchInfo?.stopPosition === 'first';
-                                const isEarly = Boolean(branchInfo?.earlyDropoff);
+                                const branchEarly = Boolean(branchInfo?.earlyDropoff);
+                                const isEarlyMorning = ord.early ?? branchEarly;
                                 const hasRet = ord.hasReturns || Boolean(branchInfo?.hasReturns);
 
                                 return (
@@ -3261,13 +3277,10 @@ function MainApp() {
                                         aria-pressed={isEarlyMorning}
                                         onClick={() => setOrderFlag(ord.id, 'early', !isEarlyMorning)}
                                       >
-                                        {isEarlyMorning ? '🌅 מוקדם בבוקר' : 'מוקדם: לא'}
+                                        {isEarlyMorning ? (branchEarly ? '🌅 מוקדם: קבוע' : '🌅 מוקדם: חריג') : 'מוקדם: לא'}
                                       </button>
                                       {hasRet && (
                                         <span className="tag tag-returns">🔄 יש החזרות</span>
-                                      )}
-                                      {isEarly && (
-                                        <span className="tag tag-early">🟢 בלי חתימה</span>
                                       )}
                                     </div>
 
@@ -4194,7 +4207,7 @@ function MainApp() {
                       className={`btn btn-sm ${b.earlyDropoff ? 'btn-done' : ''}`}
                       onClick={() => toggleBranchFlag(b.id, 'earlyDropoff')}
                     >
-                      {b.earlyDropoff ? '🟢 בלי חתימה' : 'חתימה רגילה'}
+                      {b.earlyDropoff ? '🌅 מוקדם: קבוע' : 'מוקדם: לא'}
                     </button>
                     <button
                       type="button"

@@ -98,7 +98,7 @@ const DAY_NAMES: Record<DayCode, string> = {
   'א': 'ראשון - צפון (חיפה, קריות, עכו, נהריה, כרמיאל)',
   'ב': 'שני - מרכז + שרון',
   'ג': 'שלישי - דרום רחוק (באר שבע עד ערד)',
-  'ד': 'רביעי - דרום קרוב (אשדוד, אשקלון, קרית גת, שדרות)',
+  'ד': 'רביעי - דרום קרוב (רחובות, יבנה, אשדוד, אשקלון, קרית גת, שדרות)',
   'ה': 'חמישי - מרכז + ירושלים והסביבה',
 };
 
@@ -314,6 +314,8 @@ const ZONES: { id: ZoneId; label: string }[] = [
 
 const JER_WORDS = ['ירושלים', 'מעלה אדומים', 'מישור אדומים', 'מבשרת', 'גבעת זאב', 'אבו גוש', 'הר אדר', 'בית שמש', 'קריית יערים', 'קרית יערים', 'גבעון', 'שער בנימין', 'בית אל'];
 const SHARON_WORDS = ['אריאל', 'אלקנה', 'קרני שומרון', 'אורנית'];
+// Stas, Dec 11: Rehovot, Yavne and Gan Yavne count as south (never on Thursday).
+const NEAR_SOUTH_WORDS = ['רחובות', 'יבנה'];
 const FAR_WORDS = ['באר שבע', 'דימונה', 'ערד', 'ירוחם', 'להבים', 'מיתר', 'עומר', 'רהט', 'לקיה', 'חורה', 'שגב שלום', 'ערערה', 'מצפה רמון', 'אילת'];
 
 function zoneOfCity(city: string): ZoneId {
@@ -321,6 +323,7 @@ function zoneOfCity(city: string): ZoneId {
   if (JER_WORDS.some((w) => c.includes(w))) return 'jer';
   if (SHARON_WORDS.some((w) => c.includes(w))) return 'sharon';
   if (FAR_WORDS.some((w) => c.includes(w))) return 'far';
+  if (NEAR_SOUTH_WORDS.some((w) => c.includes(w))) return 'south';
   const [lat, lon] = getCoords(c);
   if (lat >= 32.62) return 'north';
   if (lat >= 32.45 && lon >= 35.12) return 'north';
@@ -342,7 +345,7 @@ function planDayOfCity(city: string, zone?: ZoneId): DayCode {
   if (z === 'far') return 'ג';
   if (z === 'south') return 'ד';
   if (z === 'jer') return 'ה';
-  // center: Gush Dan on Monday, Shfela (Rishon, Rehovot, Ramla, Lod, Modiin) on Thursday
+  // center: Gush Dan on Monday, Shfela (Rishon, Ramla, Lod, Modiin) on Thursday
   return getCoords(city)[0] >= 32.0 ? 'ב' : 'ה';
 }
 
@@ -2101,6 +2104,37 @@ function MainApp() {
     applyZonePlan();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // No south on Thursday, ever: move any south branch or open order still sitting on
+  // Thursday to its zone day. Runs again after a sync brings older data.
+  useEffect(() => {
+    const badBranch = branches.some((b) => dayBlockedFor(b, b.day));
+    const badOrder = weeklyOrders.some((o) => {
+      if (o.delivered || o.status || o.day !== 'ה') return false;
+      const b = branches.find((x) => x.id === o.branchId) || { city: o.city, zone: undefined };
+      return dayBlockedFor(b, o.day);
+    });
+    if (!badBranch && !badOrder) return;
+    if (badBranch) {
+      setBranches((prev) =>
+        prev.map((b) => {
+          if (!dayBlockedFor(b, b.day)) return b;
+          const d = planDayOfCity(b.city, zoneOfBranch(b));
+          return { ...b, day: d, dayLabel: DAY_SHORT_LABELS[d] };
+        })
+      );
+    }
+    if (badOrder) {
+      setWeeklyOrders((prev) =>
+        prev.map((o) => {
+          if (o.delivered || o.status || o.day !== 'ה') return o;
+          const b = branches.find((x) => x.id === o.branchId) || { city: o.city, zone: undefined };
+          if (!dayBlockedFor(b, o.day)) return o;
+          return { ...o, day: planDayOfCity(b.city, zoneOfBranch(b)), dueDate: undefined };
+        })
+      );
+    }
+  }, [branches, weeklyOrders]);
 
   function removeWeeklyOrder(orderId: string, branchId: string) {
     const otherOrders = weeklyOrders.filter((o) => o.id !== orderId && o.branchId === branchId);

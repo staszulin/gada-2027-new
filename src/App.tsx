@@ -1,6 +1,4 @@
-import React, { Component, useEffect, useMemo, useRef, useState } from 'react';
-import L from 'leaflet';
-import 'leaflet/dist/leaflet.css';
+import React, { Component, Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import branchesData from './branches.json';
 import './index.css';
 
@@ -876,98 +874,27 @@ function SchematicMap({ points, showLine }: { points: MapPoint[]; showLine: bool
 }
 
 
-function LeafletMap({
-  points,
-  showLine,
-  onFail,
-}: {
-  points: MapPoint[];
-  showLine: boolean;
-  onFail: () => void;
-}) {
-  const hostRef = React.useRef<HTMLDivElement | null>(null);
-  const mapRef = React.useRef<L.Map | null>(null);
-  const layerRef = React.useRef<L.LayerGroup | null>(null);
-  const loadedRef = React.useRef<boolean>(false);
-  const errorsRef = React.useRef<number>(0);
-
-  useEffect(() => {
-    if (!hostRef.current || mapRef.current) return;
-    const map = L.map(hostRef.current, { zoomControl: true, attributionControl: true }).setView([32.5, 35.2], 8);
-    const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 18,
-      attribution: '© OpenStreetMap',
-    });
-    tiles.on('tileload', () => {
-      loadedRef.current = true;
-    });
-    tiles.on('tileerror', () => {
-      errorsRef.current += 1;
-      if (!loadedRef.current && errorsRef.current >= 3) onFail();
-    });
-    tiles.addTo(map);
-    const sat = L.tileLayer(
-      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-      { maxZoom: 18, attribution: 'Imagery © Esri' }
-    );
-    L.control.layers({ 'מפה': tiles, 'לוויין': sat }, undefined, { position: 'topleft' }).addTo(map);
-    layerRef.current = L.layerGroup().addTo(map);
-    mapRef.current = map;
-    return () => {
-      map.remove();
-      mapRef.current = null;
-      layerRef.current = null;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
-    const map = mapRef.current;
-    const layer = layerRef.current;
-    if (!map || !layer) return;
-    layer.clearLayers();
-    const home: [number, number] = [32.992, 35.691];
-    const latlngs: [number, number][] = [home];
-    L.marker(home, {
-      icon: L.divIcon({ className: 'lf-pin-wrap', html: '<div class="lf-pin lf-home">🏠</div>', iconSize: [34, 34] }),
-    })
-      .bindTooltip('קצרין (בסיס)')
-      .addTo(layer);
-    points.forEach((pt, idx) => {
-      const [lat, lon] = getCoords(pt.city);
-      const dup = points.slice(0, idx).filter((o) => o.city === pt.city).length;
-      const angle = dup * 2.4;
-      const off = dup === 0 ? 0 : 0.006 + dup * 0.002;
-      const ll: [number, number] = [lat + Math.sin(angle) * off, lon + Math.cos(angle) * off];
-      latlngs.push(ll);
-      const label = pt.num ? String(pt.num) : '';
-      const cls = pt.num ? 'lf-pin' : 'lf-pin lf-small';
-      const size = pt.num ? 30 : 14;
-      L.marker(ll, {
-        icon: L.divIcon({
-          className: 'lf-pin-wrap',
-          html: `<div class="${cls}" style="background:${pt.color}">${label}</div>`,
-          iconSize: [size, size],
-        }),
-      })
-        .bindTooltip(`${pt.num ? pt.num + '. ' : ''}${pt.label} (${pt.city})`)
-        .addTo(layer);
-    });
-    if (showLine && latlngs.length > 1) {
-      L.polyline([...latlngs, home], { color: '#d4af37', weight: 4, opacity: 0.9 }).addTo(layer);
-    }
-    map.fitBounds(L.latLngBounds(latlngs), { padding: [30, 30], maxZoom: 12 });
-  }, [points, showLine]);
-
-  return <div ref={hostRef} className="leaflet-host" />;
-}
+const LeafletMap = lazy(() => import('./LeafletMap'));
 
 function RouteMap({ points, showLine }: { points: MapPoint[]; showLine: boolean }) {
   const [failed, setFailed] = useState<boolean>(false);
+  const placed = useMemo(() => {
+    const seen: Record<string, number> = {};
+    return points.map((pt) => {
+      const [lat, lon] = getCoords(pt.city);
+      const dup = seen[pt.city] || 0;
+      seen[pt.city] = dup + 1;
+      const angle = dup * 2.4;
+      const off = dup === 0 ? 0 : 0.006 + dup * 0.002;
+      return { ...pt, ll: [lat + Math.sin(angle) * off, lon + Math.cos(angle) * off] as [number, number] };
+    });
+  }, [points]);
   if (failed) return <SchematicMap points={points} showLine={showLine} />;
   return (
     <div className="route-map">
-      <LeafletMap points={points} showLine={showLine} onFail={() => setFailed(true)} />
+      <Suspense fallback={<div className="leaflet-host map-loading">טוען מפה…</div>}>
+        <LeafletMap points={placed} showLine={showLine} onFail={() => setFailed(true)} />
+      </Suspense>
       <div className="map-caption">לחץ על נקודה כדי לראות את שם הסניף. אפשר להגדיל ולהזיז את המפה.</div>
     </div>
   );
@@ -1074,6 +1001,18 @@ function backupLabel(key: string): string {
 }
 type SyncStatus = 'off' | 'connecting' | 'ok' | 'error';
 
+// Branches and orders are never changed in place (every edit makes a new object), so the text of
+// an object can be kept. Sync compares everything every few seconds; this keeps that cheap.
+const JSON_CACHE = new WeakMap<object, string>();
+function jsonOf(x: object): string {
+  let t = JSON_CACHE.get(x);
+  if (t === undefined) {
+    t = JSON.stringify(x);
+    JSON_CACHE.set(x, t);
+  }
+  return t;
+}
+
 function fbKey(id: string): string {
   return String(id).replace(/[.#$\[\]/]/g, '_');
 }
@@ -1139,11 +1078,8 @@ function MainApp() {
   const [failPickId, setFailPickId] = useState<string | null>(null);
   const [reportToast, setReportToast] = useState('');
   const [branchLimit, setBranchLimit] = useState<number>(40);
-  const [selectedDay, setSelectedDay] = useState<DayCode>(() => {
-    const today = new Date().getDay();
-    const map: Record<number, DayCode> = { 0: 'א', 1: 'ב', 2: 'ג', 3: 'ד', 4: 'ה' };
-    return map[today] || 'ה';
-  });
+  // today in Israel; on Friday and Saturday the next work day is Sunday
+  const [selectedDay, setSelectedDay] = useState<DayCode>(() => DAYS_LIST[israelDayIndex()] || 'א');
 
   // days that also run the contractor's truck (each truck has its own stops and its own 10-stop limit)
   const [contractorDaysSet, setContractorDaysSet] = useState<DayCode[]>(() => {
@@ -1162,6 +1098,23 @@ function MainApp() {
   const dayOrders = useMemo(() => weeklyOrders.filter((o) => !o.jerHold), [weeklyOrders]);
   const jerHeld = useMemo(() => weeklyOrders.filter((o) => o.jerHold && !o.delivered && !o.status), [weeklyOrders]);
   const [jerRunDay, setJerRunDay] = useState<DayCode>('א');
+
+  // one lookup instead of scanning all ~700 branches for every order on every screen update
+  const branchById = useMemo(() => new Map(branches.map((b) => [b.id, b])), [branches]);
+  const zoneOfOrder = useMemo(() => {
+    const cache = new Map<string, ZoneId>();
+    return (o: Pick<WeeklyOrder, 'branchId' | 'city'>): ZoneId => {
+      const key = `${o.branchId}|${o.city}`;
+      let z = cache.get(key);
+      if (!z) {
+        z = zoneOfBranch(branchById.get(o.branchId) || { city: o.city, zone: undefined });
+        cache.set(key, z);
+      }
+      return z;
+    };
+  }, [branchById]);
+  // zones that have any order this week (empty zones stay off the board)
+  const zonesInUse = useMemo(() => new Set(dayOrders.map((o) => zoneOfOrder(o))), [dayOrders, zoneOfOrder]);
 
   const [waRawText, setWaRawText] = useState('');
   const [orderBranchInput, setOrderBranchInput] = useState('');
@@ -1191,6 +1144,7 @@ function MainApp() {
   const [pendingImport, setPendingImport] = useState<{ branches: Branch[]; orders: WeeklyOrder[] } | null>(null);
   const [pasteText, setPasteText] = useState('');
   const [confirmDelete, setConfirmDelete] = useState<boolean>(false);
+  const [confirmClearWeek, setConfirmClearWeek] = useState<boolean>(false);
   const [postponingId, setPostponingId] = useState<string>('');
   const [postponeDate, setPostponeDate] = useState<string>('');
   const [postponeErr, setPostponeErr] = useState<string>('');
@@ -1265,8 +1219,8 @@ function MainApp() {
   function snapshotMaps(bs: Branch[], os: WeeklyOrder[]) {
     const b: Record<string, string> = {};
     const o: Record<string, string> = {};
-    bs.forEach((x) => (b[fbKey(x.id)] = JSON.stringify(x)));
-    os.forEach((x) => (o[fbKey(x.id)] = JSON.stringify(x)));
+    bs.forEach((x) => (b[fbKey(x.id)] = jsonOf(x)));
+    os.forEach((x) => (o[fbKey(x.id)] = jsonOf(x)));
     return { b, o };
   }
 
@@ -2167,7 +2121,7 @@ function MainApp() {
     const badBranch = branches.some((b) => dayBlockedFor(b, b.day));
     const badOrder = weeklyOrders.some((o) => {
       if (o.delivered || o.status || o.jerHold || o.day !== 'ה') return false;
-      const b = branches.find((x) => x.id === o.branchId) || { city: o.city, zone: undefined };
+      const b = branchById.get(o.branchId) || { city: o.city, zone: undefined };
       return dayBlockedFor(b, o.day);
     });
     if (!badBranch && !badOrder) return;
@@ -2184,7 +2138,7 @@ function MainApp() {
       setWeeklyOrders((prev) =>
         prev.map((o) => {
           if (o.delivered || o.status || o.jerHold || o.day !== 'ה') return o;
-          const b = branches.find((x) => x.id === o.branchId) || { city: o.city, zone: undefined };
+          const b = branchById.get(o.branchId) || { city: o.city, zone: undefined };
           if (!dayBlockedFor(b, o.day)) return o;
           if (zoneOfBranch(b) === 'jer') return { ...o, jerHold: true, truck: undefined, dueDate: undefined };
           return { ...o, day: planDayOfCity(b.city, zoneOfBranch(b)), dueDate: undefined };
@@ -2301,12 +2255,17 @@ function MainApp() {
   }
 
   function toggleOrderDelivered(orderId: string, branchId: string) {
+    const ord = weeklyOrders.find((o) => o.id === orderId);
+    if (!ord) return;
+    const next = !ord.delivered;
     setWeeklyOrders((prev) =>
-      prev.map((o) => (o.id === orderId ? { ...o, delivered: !o.delivered } : o))
+      prev.map((o) =>
+        o.id === orderId
+          ? { ...o, delivered: next, status: next ? 'done' : undefined, statusAt: next ? nowHHMM() : undefined, failReason: undefined }
+          : o
+      )
     );
-    setBranches((prev) =>
-      prev.map((b) => (b.id === branchId ? { ...b, delivered: !b.delivered } : b))
-    );
+    setBranches((prev) => prev.map((b) => (b.id === branchId ? { ...b, delivered: next } : b)));
   }
 
   function nowHHMM(): string {
@@ -2592,17 +2551,52 @@ function MainApp() {
     return m;
   }, [dayOrders, selectedDay, selectedTruck]);
 
+  // what this day's orders say for each stop: the pallets of the orders (not a number left on the
+  // branch from another week or another day) and whether the stop was unloaded this run
+  const dayStopOrders = useMemo(() => {
+    const m = new Map<string, { pallets: number; done: boolean; returns: boolean }>();
+    dayOrders
+      .filter((o) => o.day === selectedDay && truckOf(o) === selectedTruck)
+      .forEach((o) => {
+        const cur = m.get(o.branchId) || { pallets: 0, done: true, returns: false };
+        cur.pallets += o.pallets || 0;
+        cur.done = cur.done && (o.status === 'done' || o.delivered);
+        cur.returns = cur.returns || o.hasReturns;
+        m.set(o.branchId, cur);
+      });
+    return m;
+  }, [dayOrders, selectedDay, selectedTruck]);
+
   const branchesForRouting = useMemo(() => {
     const base = onlyActiveToday ? branches.filter((b) => orderBranchIdsForDay.has(b.id)) : dayBranchesAll;
     return base.map((b) => {
       const mk = orderMarksByBranch.get(b.id);
-      if (!mk) return b;
-      const out = { ...b };
-      if (mk.merch !== undefined) out.needsMerchandiser = mk.merch;
-      if (mk.early !== undefined) out.earlyDropoff = mk.early;
+      const st = dayStopOrders.get(b.id);
+      const out = { ...b, delivered: st ? st.done : false };
+      if (st) {
+        out.pallets = st.pallets;
+        if (st.returns) out.hasReturns = true;
+      }
+      if (mk?.merch !== undefined) out.needsMerchandiser = mk.merch;
+      if (mk?.early !== undefined) out.earlyDropoff = mk.early;
       return out;
     });
-  }, [branches, dayBranchesAll, onlyActiveToday, orderBranchIdsForDay, orderMarksByBranch]);
+  }, [branches, dayBranchesAll, onlyActiveToday, orderBranchIdsForDay, orderMarksByBranch, dayStopOrders]);
+
+  // route screen pallet stepper: change the order of that stop (the branch number only when there is no order)
+  function adjustStopPallets(branchId: string, delta: number) {
+    const target = dayOrders.find(
+      (o) => o.branchId === branchId && o.day === selectedDay && truckOf(o) === selectedTruck
+    );
+    if (!target) {
+      const b = branches.find((x) => x.id === branchId);
+      setBranchPallets(branchId, Math.max(0, (b?.pallets || 0) + delta));
+      return;
+    }
+    setWeeklyOrders((prev) =>
+      prev.map((o) => (o.id === target.id ? { ...o, pallets: Math.max(1, (o.pallets || 0) + delta) } : o))
+    );
+  }
 
   const smartRoute = useMemo(
     () => buildSmartRoute(branchesForRouting, selectedDay, customStartId, customEndId),
@@ -2914,19 +2908,19 @@ function MainApp() {
       )}
 
       <nav>
-        <button className={tab === 'weekly' ? 'active' : ''} onClick={() => setTab('weekly')}>
+        <button type="button" className={tab === 'weekly' ? 'active' : ''} aria-current={tab === 'weekly' ? 'page' : undefined} onClick={() => setTab('weekly')}>
           לוח שבועי
         </button>
-        <button className={tab === 'route' ? 'active' : ''} onClick={() => setTab('route')}>
+        <button type="button" className={tab === 'route' ? 'active' : ''} aria-current={tab === 'route' ? 'page' : undefined} onClick={() => setTab('route')}>
           מסלול
         </button>
-        <button className={tab === 'run' ? 'active' : ''} onClick={() => setTab('run')}>
+        <button type="button" className={tab === 'run' ? 'active' : ''} aria-current={tab === 'run' ? 'page' : undefined} onClick={() => setTab('run')}>
           ביצוע
         </button>
-        <button className={tab === 'branches' ? 'active' : ''} onClick={() => setTab('branches')}>
+        <button type="button" className={tab === 'branches' ? 'active' : ''} aria-current={tab === 'branches' ? 'page' : undefined} onClick={() => setTab('branches')}>
           סניפים
         </button>
-        <button className={tab === 'backup' ? 'active' : ''} onClick={() => setTab('backup')}>
+        <button type="button" className={tab === 'backup' ? 'active' : ''} aria-current={tab === 'backup' ? 'page' : undefined} onClick={() => setTab('backup')}>
           גיבוי
         </button>
       </nav>
@@ -3271,12 +3265,15 @@ function MainApp() {
                   </button>
                 ))}
               </div>
-              {ZONES.map((z) => (
+              {zonesInUse.size === 0 && (
+                <div className="zm-empty">אין עדיין הזמנות השבוע. הוסף הזמנה למעלה או הדבק הודעה מוואטסאפ.</div>
+              )}
+              {ZONES.filter((z) => zonesInUse.has(z.id)).map((z) => (
                 <div key={z.id} className="zm-row">
                   <span className="zm-zone">{z.label}</span>
                   {DAYS_LIST.map((d) => {
                     const os = dayOrders.filter(
-                      (o) => o.day === d && zoneOfBranch(branches.find((b) => b.id === o.branchId) || { city: o.city, zone: undefined }) === z.id
+                      (o) => o.day === d && zoneOfOrder(o) === z.id
                     );
                     const pl = os.reduce((sum, o) => sum + o.pallets, 0);
                     return os.length > 0 ? (
@@ -3296,7 +3293,7 @@ function MainApp() {
                 </div>
               ))}
               <div className="zm-row zm-total">
-                <span className="zm-zone">עצירות (עד {DAY_STOP_LIMIT})</span>
+                <span className="zm-zone">עצירות</span>
                 {DAYS_LIST.map((d) => {
                   const st = Math.max(stopsByDayTruck(d, 'main'), stopsByDayTruck(d, 'contractor'));
                   const hasC = contractorOn(d);
@@ -3415,7 +3412,7 @@ function MainApp() {
                 const zoneOrders = dayOrders.filter(
                   (o) =>
                     o.day === selectedDay &&
-                    zoneOfBranch(branches.find((b) => b.id === o.branchId) || { city: o.city, zone: undefined }) === z.id
+                    zoneOfOrder(o) === z.id
                 );
                 if (zoneOrders.length === 0) return null;
                 const zp = zoneOrders.reduce((sum, o) => sum + o.pallets, 0);
@@ -3429,7 +3426,7 @@ function MainApp() {
                     </div>
                     <div className="day-body">
                       {zoneOrders.map((ord) => {
-                                const branchInfo = branches.find((b) => b.id === ord.branchId);
+                                const branchInfo = branchById.get(ord.branchId);
                                 const isEuro = Boolean(branchInfo?.requiresEuroPallet);
                                 const isMerch = ord.merch ?? Boolean(branchInfo?.needsMerchandiser);
                                 const branchEarly = Boolean(branchInfo?.earlyDropoff);
@@ -3674,11 +3671,34 @@ function MainApp() {
             </div>
             </details>
 
-            {weeklyOrders.length > 0 && (
-              <button type="button" className="btn btn-sm btn-del" style={{ marginTop: 12 }} onClick={clearWeeklyOrders}>
-                נקה את כל הזמנות השבוע
-              </button>
-            )}
+            {weeklyOrders.length > 0 &&
+              (!confirmClearWeek ? (
+                <button type="button" className="btn btn-sm btn-del" style={{ marginTop: 12 }} onClick={() => setConfirmClearWeek(true)}>
+                  נקה את כל הזמנות השבוע
+                </button>
+              ) : (
+                <div className="live-match-box" style={{ marginTop: 12 }}>
+                  <div>
+                    למחוק את כל <b>{weeklyOrders.length}</b> ההזמנות של השבוע?
+                    {syncCode ? ' הן יימחקו גם בכל הטלפונים המחוברים.' : ''} אפשר לשחזר רק מגיבוי.
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+                    <button
+                      type="button"
+                      className="btn btn-danger btn-sm"
+                      onClick={() => {
+                        clearWeeklyOrders();
+                        setConfirmClearWeek(false);
+                      }}
+                    >
+                      כן, מחק הכל
+                    </button>
+                    <button type="button" className="btn btn-sm" onClick={() => setConfirmClearWeek(false)}>
+                      לא
+                    </button>
+                  </div>
+                </div>
+              ))}
           </div>
         )}
 
@@ -3804,7 +3824,19 @@ function MainApp() {
                     const open = openStopId === b.id;
                     return (
                       <div key={b.id} className={`tl-item ${b.delivered ? 'tl-done' : ''} ${open ? 'tl-open' : ''}`}>
-                        <div className="tl-row" onClick={() => setOpenStopId(open ? null : b.id)}>
+                        <div
+                          className="tl-row"
+                          role="button"
+                          tabIndex={0}
+                          aria-expanded={open}
+                          onClick={() => setOpenStopId(open ? null : b.id)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setOpenStopId(open ? null : b.id);
+                            }
+                          }}
+                        >
                           <div className={`tl-badge ${b.requiresEuroPallet ? 'tl-euro' : b.earlyDropoff ? 'tl-early' : ''}`}>
                             {b.delivered ? '✔' : `A${idx + 1}`}
                           </div>
@@ -3853,9 +3885,9 @@ function MainApp() {
                               </div>
                               <div className="se-row"><span>משטחים</span>
                                 <div className="stepper">
-                                  <button type="button" onClick={() => setBranchPallets(b.id, Math.max(0, (b.pallets || 0) - 1))}>−</button>
+                                  <button type="button" aria-label="פחות משטחים" onClick={() => adjustStopPallets(b.id, -1)}>−</button>
                                   <b>{b.pallets || 0}</b>
-                                  <button type="button" onClick={() => setBranchPallets(b.id, (b.pallets || 0) + 1)}>+</button>
+                                  <button type="button" aria-label="עוד משטחים" onClick={() => adjustStopPallets(b.id, 1)}>+</button>
                                 </div>
                               </div>
                               <div className="se-row"><span>סידור</span>

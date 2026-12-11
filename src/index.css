@@ -1485,3 +1485,11 @@ nav button{font-size:13.5px;padding:12px 2px;white-space:nowrap}
 /* per-order merchandiser / early-morning toggles */
 .tag.tag-btn { border: 1px solid transparent; cursor: pointer; font: inherit; }
 .tag.tag-btn.tag-neutral { border-color: rgba(10, 26, 58, 0.18); }
+
+/* merchandiser WhatsApp message */
+.merch-msg { margin: 8px 0; }
+.merch-panel { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid rgba(10, 26, 58, 0.15); border-radius: 12px; background: #fff; }
+.merch-panel label { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.merch-panel textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 14px; line-height: 1.5; direction: rtl; padding: 8px; border-radius: 8px; border: 1px solid rgba(10, 26, 58, 0.2); }
+.merch-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.merch-panel small { color: #64748b; }

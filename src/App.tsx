@@ -1104,11 +1104,12 @@ function MainApp() {
   const [lastAssignedMsg, setLastAssignedMsg] = useState('');
   const [lastAdded, setLastAdded] = useState<{ orderId: string; branchId: string } | null>(null);
 
-  const [departureTime, setDepartureTime] = useState<string>('04:30');
+  const [departureByTruck, setDepartureByTruck] = useState<Record<TruckId, string>>({ main: '04:30', contractor: '04:30' });
   const [onlyActiveToday, setOnlyActiveToday] = useState<boolean>(true);
   const [customStartId, setCustomStartId] = useState<string>('');
   const [customEndId, setCustomEndId] = useState<string>('');
   const [copiedRouteToast, setCopiedRouteToast] = useState<string>('');
+  const [merchDraft, setMerchDraft] = useState<string | null>(null);
   const [nowClock, setNowClock] = useState<string>(() => {
     const d = new Date();
     return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -2405,6 +2406,9 @@ function MainApp() {
     [branches, selectedDay]
   );
 
+  const departureTime = departureByTruck[selectedTruck];
+  const setDepartureTime = (v: string) => setDepartureByTruck((p) => ({ ...p, [selectedTruck]: v }));
+
   const orderBranchIdsForDay = useMemo(
     () =>
       new Set(
@@ -2567,6 +2571,40 @@ function MainApp() {
   const totalPalletsInRoute = smartRoute.ordered.reduce((sum, b) => sum + (b.pallets || 0), 0);
   const euroStopsInRoute = smartRoute.ordered.filter((b) => b.requiresEuroPallet).length;
   const returnStopsInRoute = smartRoute.ordered.filter((b) => b.hasReturns).length;
+
+  // WhatsApp message for the merchandisers: only stops marked סדרן, in route order, with a time window
+  const merchStops = useMemo(
+    () => stopsWithEta.map((st, idx) => ({ ...st, idx })).filter((st) => st.branch.needsMerchandiser),
+    [stopsWithEta]
+  );
+  const merchMessage = useMemo(() => {
+    if (merchStops.length === 0) return '';
+    const hm = (mins: number) => {
+      const w = ((mins % 1440) + 1440) % 1440;
+      return `${Math.floor(w / 60)}:${String(w % 60).padStart(2, '0')}`;
+    };
+    const truckNote = contractorOn(selectedDay) ? ` • ${TRUCK_LABELS[selectedTruck]}` : '';
+    const lines: string[] = [`👷 *סדרנים • יום ${DAY_SHORT_LABELS[selectedDay]}${truckNote}*`, ''];
+    merchStops.forEach((st) => {
+      const arrive = parseTimeToMinutes(st.eta);
+      const from = Math.floor((arrive - 30) / 30) * 30;
+      const to = from + 60;
+      const nextDay = st.dayOffset > 0 ? ' (למחרת)' : '';
+      lines.push(
+        st.idx === 0
+          ? `*${st.branch.name}* יורד ראשון בערך בשעה בין ${hm(from)} ל-${hm(to)}${nextDay}`
+          : `*${st.branch.name}* יגיע המשטח סביב השעה ${hm(from)} ל-${hm(to)}${nextDay}`
+      );
+      if (st.branch.address) lines.push(`📍 ${st.branch.address}`);
+    });
+    lines.push('', `השעות משוערות, יציאה מקצרין ב-${departureTime}.`);
+    return lines.join('\n');
+  }, [merchStops, selectedDay, selectedTruck, contractorOn, departureTime]);
+
+  // a new day, truck or departure time starts a fresh draft
+  useEffect(() => {
+    setMerchDraft((d) => (d === null ? null : merchMessage));
+  }, [merchMessage]);
 
   const whatsAppRouteText = useMemo(() => {
     if (stopsWithEta.length === 0) return '';
@@ -3462,6 +3500,45 @@ function MainApp() {
                 </button>
               )}
             </div>
+            {merchStops.length > 0 && (
+              <div className="merch-msg">
+                {merchDraft === null ? (
+                  <button type="button" className="btn btn-merch" onClick={() => setMerchDraft(merchMessage)}>
+                    👷 הודעה לסדרנים ({merchStops.length})
+                  </button>
+                ) : (
+                  <div className="merch-panel">
+                    <label>
+                      שעת יציאה מקצרין
+                      <input type="time" value={departureTime} onChange={(e) => setDepartureTime(e.target.value)} />
+                    </label>
+                    <textarea
+                      aria-label="הודעה לסדרנים"
+                      value={merchDraft}
+                      rows={Math.min(14, merchDraft.split('\n').length + 1)}
+                      onChange={(e) => setMerchDraft(e.target.value)}
+                    />
+                    <div className="merch-actions">
+                      <a
+                        className="btn btn-done"
+                        href={`https://wa.me/?text=${encodeURIComponent(merchDraft)}`}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        📲 פתח בוואטסאפ
+                      </a>
+                      <button type="button" className="btn" onClick={() => setMerchDraft(merchMessage)}>
+                        ↺ נוסח מקורי
+                      </button>
+                      <button type="button" className="btn" onClick={() => setMerchDraft(null)}>
+                        סגור
+                      </button>
+                    </div>
+                    <small>בוואטסאפ תבחר את הקבוצה ותלחץ שלח. האפליקציה לא שולחת לבד.</small>
+                  </div>
+                )}
+              </div>
+            )}
             <div className="route-hero">
               <div className="rh-summary">
                 {stopsWithEta.length > 0

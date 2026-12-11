@@ -2979,7 +2979,7 @@ function MainApp() {
                   🔍 חפש כתובת בגוגל
                 </a>
                 {editingBranch.addressSource && (
-                  <small style={{ marginInlineStart: 8, color: '#64748b' }}>מקור: {editingBranch.addressSource}</small>
+                  <small style={{ marginInlineStart: 8, color: 'var(--muted)' }}>מקור: {editingBranch.addressSource}</small>
                 )}
               </div>
               <div className="grid-2">
@@ -3605,7 +3605,7 @@ function MainApp() {
                   </button>
                 )}
               </div>
-              <p style={{ fontSize: 13, color: '#334155', margin: '0 0 8px' }}>
+              <p style={{ fontSize: 13, color: 'var(--muted)', margin: '0 0 8px' }}>
                 העתק הודעה שלמה מהוואטסאפ והדבק כאן — המערכת תזהה לבד כל סניף, עיר, משטחים והחזרות
                 ותשבץ לטבלה:
               </p>
@@ -3624,7 +3624,7 @@ function MainApp() {
               )}
               {waValidLines.length > 0 && (
                 <div className="wa-preview-list">
-                  <div style={{ fontWeight: 800, fontSize: 13, marginBottom: 6, color: '#0a1a3a' }}>
+                  <div style={{ fontWeight: 800, fontSize: 13, marginBottom: 6, color: 'var(--text)' }}>
                     זוהו {waValidLines.length} הזמנות מוכנות לשיבוץ:
                   </div>
                   {waValidLines.map((item, i) => (
@@ -3784,7 +3784,7 @@ function MainApp() {
                   label: b.name,
                   city: b.city,
                   num: idx + 1,
-                  color: b.requiresEuroPallet ? '#dc2626' : b.earlyDropoff ? '#16a34a' : '#0a1a3a',
+                  color: b.requiresEuroPallet ? '#dc2626' : b.earlyDropoff ? '#16a34a' : '#4a86ff',
                 }))}
               />
               {stopsWithEta.length === 0 && (
@@ -4049,7 +4049,7 @@ function MainApp() {
                   🗺️ מסלול מלא ב-Maps
                 </a>
                 {smartRoute.ordered.length > 9 && (
-                  <small style={{ flexBasis: '100%', color: '#64748b' }}>
+                  <small style={{ flexBasis: '100%', color: 'var(--muted)' }}>
                     Google Maps מקבל עד 9 תחנות: בקישור יופיעו 9 התחנות הראשונות מתוך {smartRoute.ordered.length}.
                   </small>
                 )}
@@ -4349,7 +4349,7 @@ function MainApp() {
                   label: b.name,
                   city: b.city,
                   color:
-                    { 'א': '#2563eb', 'ב': '#16a34a', 'ג': '#d97706', 'ד': '#7c3aed', 'ה': '#dc2626' }[b.day] || '#0a1a3a',
+                    { 'א': '#2563eb', 'ב': '#16a34a', 'ג': '#d97706', 'ד': '#7c3aed', 'ה': '#dc2626' }[b.day] || '#4a86ff',
                 }))}
               />
             )}
@@ -4360,7 +4360,7 @@ function MainApp() {
                 <span style={{ color: '#dc2626' }}>● חמישי</span>
               </div>
             )}
-            <p style={{ fontSize: 13, color: '#475569' }}>
+            <p style={{ fontSize: 13, color: 'var(--muted)' }}>
               {filteredBranches.length > branchLimit
                 ? `מציג ${branchLimit} מתוך ${filteredBranches.length} סניפים. חיפוש מוצא בכולם.`
                 : `מציג ${filteredBranches.length} סניפים`}
@@ -4564,9 +4564,9 @@ function MainApp() {
               📋 העתק גיבוי ללוח
             </button>
 
-            <hr style={{ margin: '16px 0', border: 0, borderTop: '1px solid #e2e8f0' }} />
+            <hr style={{ margin: '16px 0', border: 0, borderTop: '1px solid var(--line2)' }} />
             <h3 style={{ margin: '0 0 6px' }}>♻️ שחזור מגיבוי</h3>
-            <p style={{ fontSize: 13, color: '#475569', margin: '0 0 8px' }}>
+            <p style={{ fontSize: 13, color: 'var(--muted)', margin: '0 0 8px' }}>
               בחר קובץ גיבוי, או הדבק את טקסט הגיבוי בתיבה. הסניפים וההזמנות הנוכחיים יוחלפו.
             </p>
             <label className="btn btn-done" style={{ cursor: 'pointer' }}>

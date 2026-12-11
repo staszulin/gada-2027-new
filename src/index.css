@@ -19,7 +19,7 @@ html, body, #root { margin: 0; min-height: 100%; }
 html { color-scheme: dark; }
 body, button, input, select, textarea { font-family: 'Heebo', 'Assistant', 'Rubik', system-ui, -apple-system, 'Segoe UI', sans-serif; }
 body {
-  direction: rtl; color-scheme: light; overflow-x: hidden;
+  direction: rtl; overflow-x: hidden;
   background: radial-gradient(900px 420px at 85% -8%, rgba(74,134,255,.16), transparent 62%),
     radial-gradient(700px 380px at -10% 12%, rgba(139,92,246,.09), transparent 60%), var(--bg);
   background-attachment: fixed;
@@ -140,7 +140,7 @@ input[type='time'] { text-align: right; }
 .tag-early { background: rgba(52,211,153,.14); color: #8ee9c4; }
 .tag-neutral { background: var(--s3); color: var(--muted); font-weight: 500; }
 .tag.tag-btn { border: 1px solid transparent; cursor: pointer; font: inherit; }
-.tag.tag-btn.tag-neutral { border-color: rgba(10,26,58,.18); }
+.tag.tag-btn.tag-neutral { border-color: var(--line2); }
 .pallet-pill { display: inline-block; padding: 3px 10px; border-radius: 999px; background: rgba(74,134,255,.16); color: var(--accent2); font-size: 13px; font-weight: 700; white-space: nowrap; }
 
 /* euro pallet: the one warning that must never be missed */
@@ -196,9 +196,9 @@ input[type='time'] { text-align: right; }
 .plan-note span { flex: 1; min-width: 200px; }
 
 /* ---------- weekly board: Jerusalem run ---------- */
-.jer-run { margin: 10px 0; padding: 10px 12px; border: 1px solid #d4a017; border-radius: 12px; background: #fffbea; }
+.jer-run { margin: 10px 0; padding: 12px; border: 1px solid rgba(251,191,36,.4); border-radius: var(--rc); background: rgba(251,191,36,.08); }
 .jer-head { display: flex; flex-direction: column; gap: 2px; margin-bottom: 6px; }
-.jer-head small { color: #6b5b1e; }
+.jer-head small { color: #e8cf8a; }
 .jer-run ul { display: flex; flex-direction: column; gap: 6px; margin: 0 0 8px; padding: 0; list-style: none; }
 .jer-run li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .jer-run li span { flex: 1 1 140px; }
@@ -241,7 +241,7 @@ input[type='time'] { text-align: right; }
 /* WhatsApp paste */
 .wa-box { background: var(--s1); border: 1px solid var(--line); }
 .wa-textarea { min-height: 110px; resize: vertical; direction: rtl; background: var(--s2); }
-.wa-preview-list { margin-top: 10px; padding: 10px; border-radius: 12px; background: #fff; border: 1px dashed #86efac; }
+.wa-preview-list { margin-top: 10px; padding: 10px; border-radius: var(--rc); background: rgba(52,211,153,.05); border: 1px dashed rgba(52,211,153,.45); }
 .wa-preview-row { display: flex; gap: 8px; margin-bottom: 6px; padding: 8px; border-radius: 10px; background: var(--s2); border: 1px solid var(--line); color: var(--text); font-size: 14px; }
 
 /* ---------- route ---------- */
@@ -255,14 +255,14 @@ input[type='time'] { text-align: right; }
 .truck-switch button.on { background: var(--accent); border-color: transparent; color: #fff; }
 .truck-switch button.add { border-style: dashed; color: var(--muted); }
 .truck-switch small { margin-right: 4px; font-weight: 400; opacity: .85; }
-.jer-note { margin: 8px 0; padding: 8px 10px; border-radius: 10px; background: #fff4f4; border: 1px solid #f1b5b5; color: #8a1c1c; font-size: .9rem; }
+.jer-note { margin: 8px 0; padding: 10px 12px; border-radius: var(--rc); background: rgba(251,113,133,.1); border: 1px solid rgba(251,113,133,.4); color: #ffc9d1; font-size: 14px; }
 
 /* merchandiser WhatsApp message */
 .merch-msg { margin: 8px 0; }
-.merch-panel { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid rgba(10,26,58,.15); border-radius: 12px; background: #fff; }
+.merch-panel { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid rgba(167,139,250,.35); border-radius: var(--rc); background: var(--s1); }
 .merch-panel label { display: flex; align-items: center; gap: 8px; font-size: 14px; }
-.merch-panel textarea { width: 100%; padding: 8px; border-radius: 8px; border: 1px solid rgba(10,26,58,.2); font: inherit; font-size: 14px; line-height: 1.5; direction: rtl; }
-.merch-panel small { color: #64748b; }
+.merch-panel textarea { width: 100%; padding: 10px; font-size: 14px; line-height: 1.5; direction: rtl; }
+.merch-panel small { color: var(--muted); }
 .merch-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 
 /* map + timeline card */
@@ -407,11 +407,11 @@ input[type='time'] { text-align: right; }
 .cloud-backup-list { display: flex; flex-wrap: wrap; gap: 6px; }
 
 /* ---------- maps ---------- */
-.route-map { overflow: hidden; background: #e8eef7; border: 1px solid var(--line); border-radius: 12px; }
-.route-map > svg { display: block; width: 100%; height: auto; max-height: 460px; }
+.route-map { overflow: hidden; background: var(--s1); border: 1px solid var(--line); border-radius: 12px; }
+.route-map > svg { display: block; width: 100%; height: auto; max-height: 460px; background: #0a0d14; }
 .route-hero .route-map { margin: 0 0 10px; padding: 0; background: transparent; border: 0; }
 .route-hero .route-map > svg { background: #0a0d14; border-radius: 14px; }
-.map-caption { min-height: 38px; padding: 8px 12px; background: #fff; color: var(--muted); font-size: 13px; }
+.map-caption { min-height: 38px; padding: 8px 12px; background: transparent; color: var(--muted); font-size: 13px; }
 .route-hero .map-caption { background: transparent; color: var(--dim); }
 .map-legend { margin: 6px 0 10px; font-size: 13px; font-weight: 700; }
 .map-loading { display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 13px; }

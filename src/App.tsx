@@ -3563,7 +3563,7 @@ function MainApp() {
                                         className={`btn btn-xs ${ord.delivered ? 'btn-done' : ''}`}
                                         onClick={() => toggleOrderDelivered(ord.id, ord.branchId)}
                                       >
-                                        {ord.delivered ? '✔ נפרק' : 'סמן נפרק'}
+                                        {ord.delivered ? '✔ סופק' : 'סמן סופק'}
                                       </button>
                                       {branchInfo && (
                                         <button
@@ -3923,7 +3923,7 @@ function MainApp() {
                                 ✏️ ערוך
                               </button>
                               <button type="button" className={`btn btn-sm ${b.delivered ? 'btn-done' : ''}`} onClick={() => setStopStatus(b.id, b.delivered ? null : 'done')}>
-                                {b.delivered ? '✔ נפרק' : 'נפרק'}
+                                {b.delivered ? '✔ סופק' : 'סופק'}
                               </button>
                             </div>
                           </div>
@@ -4129,7 +4129,7 @@ function MainApp() {
                   <div className="card">
                     <h2>סדר העמסה • יום {DAY_SHORT_LABELS[selectedDay]}</h2>
                     <p className="run-hint">
-                      מעמיסים מהסוף להתחלה: מה שנפרק אחרון נכנס ראשון למשאית. {runCounts.palletsTotal} משטחים, הועמסו{' '}
+                      מעמיסים מהסוף להתחלה: מה שמסופק אחרון נכנס ראשון למשאית. {runCounts.palletsTotal} משטחים, הועמסו{' '}
                       {runCounts.loaded} מתוך {runCounts.total}.
                     </p>
                     <div className="run-progress">
@@ -4142,7 +4142,7 @@ function MainApp() {
                         <span className="load-body">
                           <b>{st.branch.name}</b>
                           <small>
-                            {st.branch.city} • נפרק בעצירה A{st.num}
+                            {st.branch.city} • מסופק בעצירה A{st.num}
                             {st.branch.requiresEuroPallet ? ' • 🚨 יורו בלבד' : ''}
                             {st.hasReturns ? ' • 🔄 החזרות' : ''}
                           </small>

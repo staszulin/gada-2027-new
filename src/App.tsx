@@ -59,6 +59,9 @@ export type WeeklyOrder = {
   loaded?: boolean;
   // which truck carries it: the main truck, or the contractor's truck added for that day
   truck?: TruckId;
+  // per-order overrides; absent means the branch's own setting
+  merch?: boolean;
+  early?: boolean;
 };
 
 type ParsedWaLine = {
@@ -1032,6 +1035,8 @@ function normalizeOrderRemote(r: Record<string, unknown>, i: number): WeeklyOrde
     statusAt: r.statusAt ? String(r.statusAt) : undefined,
     loaded: r.loaded ? true : undefined,
     truck: r.truck === 'contractor' ? 'contractor' : undefined,
+    merch: typeof r.merch === 'boolean' ? r.merch : undefined,
+    early: typeof r.early === 'boolean' ? r.early : undefined,
   } as WeeklyOrder;
 }
 
@@ -1089,6 +1094,8 @@ function MainApp() {
   });
   const [selectedTruck, setSelectedTruck] = useState<TruckId>('main');
   const [quickTruck, setQuickTruck] = useState<TruckId>('main');
+  const [quickMerch, setQuickMerch] = useState(false);
+  const [quickEarly, setQuickEarly] = useState(false);
 
   const [waRawText, setWaRawText] = useState('');
   const [orderBranchInput, setOrderBranchInput] = useState('');
@@ -1890,6 +1897,11 @@ function MainApp() {
     setWeeklyOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, truck: t === 'contractor' ? 'contractor' : undefined } : o)));
   }
 
+  // merchandiser / early-morning for this order only (the branch setting stays the default)
+  function setOrderFlag(orderId: string, field: 'merch' | 'early', value: boolean) {
+    setWeeklyOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, [field]: value } : o)));
+  }
+
   // Region day first. On that day the order goes to the chosen truck; if the main truck is
   // full and the day has a contractor truck with room, it goes there. A center order moves
   // to the other center day only when neither truck on the first day has room.
@@ -1990,6 +2002,8 @@ function MainApp() {
       orderNote: '',
       delivered: false,
       truck: assignedTruck === 'contractor' ? 'contractor' : undefined,
+      merch: quickMerch || undefined,
+      early: quickEarly || undefined,
     };
 
     setWeeklyOrders((prev) => [newOrder, ...prev]);
@@ -2008,13 +2022,15 @@ function MainApp() {
         ? ` ⚠️ ${stopsAfter} עצירות במשאית הזו`
         : ` (${stopsAfter} עצירות במשאית הזו)`;
     setLastAssignedMsg(
-      `✅ ${targetBranch.name} נכנס ליום ${DAY_SHORT_LABELS[assignedDay]}${truckNote} • ${orderPalletsInput} משטחים${loadNote}`
+      `✅ ${targetBranch.name} נכנס ליום ${DAY_SHORT_LABELS[assignedDay]}${truckNote} • ${orderPalletsInput} משטחים${quickMerch ? ' • 👷 סדרן' : ''}${quickEarly ? ' • 🌅 מוקדם' : ''}${loadNote}`
     );
     handleDayChange(assignedDay);
 
     // keep the chain so the next branch of the same chain is one tap away
     setOrderCityInput('');
     setOrderPalletsInput(1);
+    setQuickMerch(false);
+    setQuickEarly(false);
   }
 
   function undoLastAdded() {
@@ -2399,12 +2415,32 @@ function MainApp() {
 
   const activeDayCount = orderBranchIdsForDay.size;
 
+  // order marks for the selected day and truck, by branch (any order of the branch counts)
+  const orderMarksByBranch = useMemo(() => {
+    const m = new Map<string, { merch?: boolean; early?: boolean }>();
+    weeklyOrders
+      .filter((o) => o.day === selectedDay && truckOf(o) === selectedTruck)
+      .forEach((o) => {
+        const cur = m.get(o.branchId) || {};
+        if (o.merch !== undefined) cur.merch = (cur.merch ?? false) || o.merch;
+        if (o.early !== undefined) cur.early = (cur.early ?? false) || o.early;
+        m.set(o.branchId, cur);
+      });
+    return m;
+  }, [weeklyOrders, selectedDay, selectedTruck]);
+
   const branchesForRouting = useMemo(() => {
-    if (onlyActiveToday) {
-      return branches.filter((b) => orderBranchIdsForDay.has(b.id));
-    }
-    return dayBranchesAll;
-  }, [branches, dayBranchesAll, onlyActiveToday, orderBranchIdsForDay]);
+    const base = onlyActiveToday ? branches.filter((b) => orderBranchIdsForDay.has(b.id)) : dayBranchesAll;
+    return base.map((b) => {
+      const mk = orderMarksByBranch.get(b.id);
+      if (!mk) return b;
+      const out = { ...b };
+      if (mk.merch !== undefined) out.needsMerchandiser = mk.merch;
+      if (mk.early) out.stopPosition = 'first';
+      else if (mk.early === false && b.stopPosition === 'first') out.stopPosition = 'auto';
+      return out;
+    });
+  }, [branches, dayBranchesAll, onlyActiveToday, orderBranchIdsForDay, orderMarksByBranch]);
 
   const smartRoute = useMemo(
     () => buildSmartRoute(branchesForRouting, selectedDay, customStartId, customEndId),
@@ -2968,6 +3004,12 @@ function MainApp() {
                 <button type="button" className={`chip ${quickTruck === 'contractor' ? 'on' : ''}`} onClick={() => setQuickTruck('contractor')}>
                   🚛 קבלן
                 </button>
+                <button type="button" className={`chip ${quickMerch ? 'on' : ''}`} aria-pressed={quickMerch} onClick={() => setQuickMerch(!quickMerch)}>
+                  👷 סדרן
+                </button>
+                <button type="button" className={`chip ${quickEarly ? 'on' : ''}`} aria-pressed={quickEarly} onClick={() => setQuickEarly(!quickEarly)}>
+                  🌅 מוקדם
+                </button>
               </div>
               <div className="qa-chains">
                 {orderChains.map((c) => (
@@ -3142,7 +3184,8 @@ function MainApp() {
                       {zoneOrders.map((ord) => {
                                 const branchInfo = branches.find((b) => b.id === ord.branchId);
                                 const isEuro = Boolean(branchInfo?.requiresEuroPallet);
-                                const isMerch = Boolean(branchInfo?.needsMerchandiser);
+                                const isMerch = ord.merch ?? Boolean(branchInfo?.needsMerchandiser);
+                                const isEarlyMorning = ord.early ?? branchInfo?.stopPosition === 'first';
                                 const isEarly = Boolean(branchInfo?.earlyDropoff);
                                 const hasRet = ord.hasReturns || Boolean(branchInfo?.hasReturns);
 
@@ -3166,9 +3209,22 @@ function MainApp() {
                                     )}
 
                                     <div className="tag-row">
-                                      <span className={`tag ${isMerch ? 'tag-merch' : 'tag-neutral'}`}>
+                                      <button
+                                        type="button"
+                                        className={`tag tag-btn ${isMerch ? 'tag-merch' : 'tag-neutral'}`}
+                                        aria-pressed={isMerch}
+                                        onClick={() => setOrderFlag(ord.id, 'merch', !isMerch)}
+                                      >
                                         {isMerch ? '👷 סדרן: כן' : 'סדרן: לא'}
-                                      </span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className={`tag tag-btn ${isEarlyMorning ? 'tag-early' : 'tag-neutral'}`}
+                                        aria-pressed={isEarlyMorning}
+                                        onClick={() => setOrderFlag(ord.id, 'early', !isEarlyMorning)}
+                                      >
+                                        {isEarlyMorning ? '🌅 מוקדם בבוקר' : 'מוקדם: לא'}
+                                      </button>
                                       {hasRet && (
                                         <span className="tag tag-returns">🔄 יש החזרות</span>
                                       )}

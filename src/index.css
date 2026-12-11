@@ -1481,3 +1481,7 @@ nav button{font-size:13.5px;padding:12px 2px;white-space:nowrap}
 .qa-truck .chip.on{background:var(--accent,#4a86ff);color:#fff;border-color:transparent}
 .dd-trucks{display:block;font-size:13px;font-weight:400;color:var(--muted);margin-top:2px}
 .truck-tag.contractor{background:rgba(245,185,66,.18);border-color:rgba(245,185,66,.5)}
+
+/* per-order merchandiser / early-morning toggles */
+.tag.tag-btn { border: 1px solid transparent; cursor: pointer; font: inherit; }
+.tag.tag-btn.tag-neutral { border-color: rgba(10, 26, 58, 0.18); }

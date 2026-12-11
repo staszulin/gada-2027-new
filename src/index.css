@@ -432,3 +432,4 @@ input[type='time'] { text-align: right; }
 .lf-pin.lf-small { width: 14px; height: 14px; }
 .lf-pin.lf-home { width: 34px; height: 34px; font-size: 16px; }
 .leaflet-container .leaflet-attribution-flag { width: 12px !important; height: 8px !important; display: inline !important; }
+.rh-opt { margin: -6px 0 12px; color: #8ee9c4; font-size: 13px; font-weight: 600; text-align: right; }

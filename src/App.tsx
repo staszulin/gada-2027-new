@@ -77,6 +77,12 @@ type ParsedWaLine = {
 };
 
 const BRANCHES_STORAGE_KEY = 'gada_branches_live_v5';
+
+// The names Stas uses for some branches, so quick add finds them (by branch id)
+const BRANCH_ALIASES: Record<string, string[]> = {
+  'b-052': ['מקס קרית אליעזר', 'קרית אליעזר'], // מקס סטוק חיפה, רוטשילד 16
+  'b-336': ['ביג מקס חיפה', 'חלוצי התעשייה'], // מקס סטוק קרית חיים, חלוצי התעשיה 71, חיפה
+};
 const ORDERS_STORAGE_KEY = 'gada_weekly_orders_v5';
 
 const DAYS_LIST: DayCode[] = ['א', 'ב', 'ג', 'ד', 'ה'];
@@ -1855,8 +1861,9 @@ function MainApp() {
     if (chainToks.length === 0 && cityToks.length === 0) return [];
     return branches
       .filter((b) => {
-        const chainHay = `${b.chain} ${b.name}`;
-        const cityHay = `${b.city} ${b.address || ''} ${b.name}`;
+        const aka = (BRANCH_ALIASES[b.id] || []).join(' ');
+        const chainHay = `${b.chain} ${b.name} ${aka}`;
+        const cityHay = `${b.city} ${b.address || ''} ${b.name} ${aka}`;
         return chainToks.every((t) => chainHay.includes(t)) && cityToks.every((t) => cityHay.includes(t));
       })
       .sort((a, b) => a.city.localeCompare(b.city, 'he') || a.name.localeCompare(b.name, 'he'));
@@ -2606,10 +2613,11 @@ function MainApp() {
       const from = Math.floor((arrive - 30) / 30) * 30;
       const to = from + 60;
       const nextDay = st.dayOffset > 0 ? ' (למחרת)' : '';
+      const name = BRANCH_ALIASES[st.branch.id]?.[0] || st.branch.name;
       lines.push(
         st.idx === 0
-          ? `*${st.branch.name}* יורד ראשון בערך בשעה בין ${hm(from)} ל-${hm(to)}${nextDay}`
-          : `*${st.branch.name}* יגיע המשטח סביב השעה ${hm(from)} ל-${hm(to)}${nextDay}`
+          ? `*${name}* יורד ראשון בערך בשעה בין ${hm(from)} ל-${hm(to)}${nextDay}`
+          : `*${name}* יגיע המשטח סביב השעה ${hm(from)} ל-${hm(to)}${nextDay}`
       );
       if (st.branch.address) lines.push(`📍 ${st.branch.address}`);
     });
@@ -3084,6 +3092,7 @@ function MainApp() {
                     <button key={b.id} type="button" className="qa-item" onClick={() => addOrderFor(b)}>
                       <b>{b.name}</b>
                       <span>
+                        {BRANCH_ALIASES[b.id] ? `"${BRANCH_ALIASES[b.id][0]}" • ` : ''}
                         {b.city}
                         {b.address ? ` • ${b.address}` : ''}
                         {openOrderDayByBranch[b.id] ? ` • כבר בלוח ביום ${DAY_SHORT_LABELS[openOrderDayByBranch[b.id]]}` : ''}

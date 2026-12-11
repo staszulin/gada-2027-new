@@ -36,6 +36,8 @@ export type Branch = {
   arriveFrom?: string;
 };
 
+export type TruckId = 'main' | 'contractor';
+
 export type ZoneId = 'north' | 'sharon' | 'center' | 'jer' | 'south' | 'far';
 
 export type WeeklyOrder = {
@@ -55,6 +57,8 @@ export type WeeklyOrder = {
   failReason?: string;
   statusAt?: string;
   loaded?: boolean;
+  // which truck carries it: the main truck, or the contractor's truck added for that day
+  truck?: TruckId;
 };
 
 type ParsedWaLine = {
@@ -358,6 +362,12 @@ function orderDayFor(b: { city: string; zone?: ZoneId; day: DayCode }): DayCode 
 // A delivery day holds 10 stops, 11 only under pressure.
 const DAY_STOP_LIMIT = 10;
 const DAY_STOP_MAX = 11;
+
+const CONTRACTOR_DAYS_KEY = 'gada_contractor_days_v1';
+const TRUCK_LABELS: Record<TruckId, string> = { main: 'משאית ראשית', contractor: 'משאית קבלן' };
+function truckOf(o: Pick<WeeklyOrder, 'truck'>): TruckId {
+  return o.truck === 'contractor' ? 'contractor' : 'main';
+}
 
 // No south run on Thursday, ever (near south and far south).
 function isSouthZone(z: ZoneId): boolean {
@@ -1021,6 +1031,7 @@ function normalizeOrderRemote(r: Record<string, unknown>, i: number): WeeklyOrde
     failReason: r.failReason ? String(r.failReason) : undefined,
     statusAt: r.statusAt ? String(r.statusAt) : undefined,
     loaded: r.loaded ? true : undefined,
+    truck: r.truck === 'contractor' ? 'contractor' : undefined,
   } as WeeklyOrder;
 }
 
@@ -1066,6 +1077,18 @@ function MainApp() {
     const map: Record<number, DayCode> = { 0: 'א', 1: 'ב', 2: 'ג', 3: 'ד', 4: 'ה' };
     return map[today] || 'ה';
   });
+
+  // days that also run the contractor's truck (each truck has its own stops and its own 10-stop limit)
+  const [contractorDaysSet, setContractorDaysSet] = useState<DayCode[]>(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(CONTRACTOR_DAYS_KEY) || '[]');
+      return Array.isArray(raw) ? raw.filter((d) => DAYS_LIST.includes(d)) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [selectedTruck, setSelectedTruck] = useState<TruckId>('main');
+  const [quickTruck, setQuickTruck] = useState<TruckId>('main');
 
   const [waRawText, setWaRawText] = useState('');
   const [orderBranchInput, setOrderBranchInput] = useState('');
@@ -1822,29 +1845,76 @@ function MainApp() {
     return m;
   }, [weeklyOrders]);
 
-  const stopsByDay = useMemo(() => {
+  const stopsByDayTruck = useMemo(() => {
     const m: Record<string, Set<string>> = {};
     weeklyOrders.forEach((o) => {
       if (o.delivered || o.status) return;
-      (m[o.day] = m[o.day] || new Set()).add(o.branchId);
+      const k = `${o.day}|${truckOf(o)}`;
+      (m[k] = m[k] || new Set()).add(o.branchId);
     });
-    const out = {} as Record<DayCode, number>;
-    DAYS_LIST.forEach((d) => {
-      out[d] = m[d] ? m[d].size : 0;
-    });
-    return out;
+    return (d: DayCode, t: TruckId) => (m[`${d}|${t}`] ? m[`${d}|${t}`].size : 0);
   }, [weeklyOrders]);
 
-  // Region day first; a center order goes to the other center day when the first is full.
-  function slotDayFor(b: Pick<Branch, 'id' | 'city' | 'zone' | 'day'>): DayCode {
-    let day = safeDayFor(b, orderDayFor(b));
-    const isNewStop = (d: DayCode) => !weeklyOrders.some((o) => o.day === d && o.branchId === b.id && !o.delivered && !o.status);
-    const load = (d: DayCode) => stopsByDay[d] + (isNewStop(d) ? 1 : 0);
-    if (zoneOfBranch(b) === 'center' && load(day) > DAY_STOP_LIMIT) {
-      const other = CENTER_DAYS.find((d) => d !== day && load(d) <= DAY_STOP_LIMIT);
-      if (other) day = other;
+  const contractorOn = useMemo(() => {
+    const on = new Set<DayCode>(contractorDaysSet);
+    weeklyOrders.forEach((o) => {
+      if (truckOf(o) === 'contractor') on.add(o.day);
+    });
+    return (d: DayCode) => on.has(d);
+  }, [contractorDaysSet, weeklyOrders]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CONTRACTOR_DAYS_KEY, JSON.stringify(contractorDaysSet));
+    } catch {
+      /* storage full or blocked: the contractor truck still shows on days that have its orders */
     }
-    return day;
+  }, [contractorDaysSet]);
+
+  useEffect(() => {
+    if (selectedTruck === 'contractor' && !contractorOn(selectedDay)) setSelectedTruck('main');
+  }, [selectedDay, selectedTruck, contractorOn]);
+
+  function addContractorTruck(d: DayCode) {
+    setContractorDaysSet((prev) => (prev.includes(d) ? prev : [...prev, d]));
+    setSelectedTruck('contractor');
+  }
+
+  function removeContractorTruck(d: DayCode) {
+    if (weeklyOrders.some((o) => o.day === d && truckOf(o) === 'contractor')) return;
+    setContractorDaysSet((prev) => prev.filter((x) => x !== d));
+    setSelectedTruck('main');
+  }
+
+  function setOrderTruck(orderId: string, t: TruckId) {
+    setWeeklyOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, truck: t === 'contractor' ? 'contractor' : undefined } : o)));
+  }
+
+  // Region day first. On that day the order goes to the chosen truck; if the main truck is
+  // full and the day has a contractor truck with room, it goes there. A center order moves
+  // to the other center day only when neither truck on the first day has room.
+  function slotFor(b: Pick<Branch, 'id' | 'city' | 'zone' | 'day'>, want: TruckId = quickTruck): { day: DayCode; truck: TruckId } {
+    const isNewStop = (d: DayCode, t: TruckId) =>
+      !weeklyOrders.some((o) => o.day === d && truckOf(o) === t && o.branchId === b.id && !o.delivered && !o.status);
+    const load = (d: DayCode, t: TruckId) => stopsByDayTruck(d, t) + (isNewStop(d, t) ? 1 : 0);
+    const pick = (d: DayCode): TruckId | null => {
+      if (want === 'contractor') return load(d, 'contractor') <= DAY_STOP_LIMIT ? 'contractor' : null;
+      if (load(d, 'main') <= DAY_STOP_LIMIT) return 'main';
+      if (contractorOn(d) && load(d, 'contractor') <= DAY_STOP_LIMIT) return 'contractor';
+      return null;
+    };
+    const day = safeDayFor(b, orderDayFor(b));
+    const t = pick(day);
+    if (t) return { day, truck: t };
+    if (zoneOfBranch(b) === 'center') {
+      const other = CENTER_DAYS.find((d) => d !== day && pick(d));
+      if (other) return { day: other, truck: pick(other) as TruckId };
+    }
+    return { day, truck: want };
+  }
+
+  function slotDayFor(b: Pick<Branch, 'id' | 'city' | 'zone' | 'day'>): DayCode {
+    return slotFor(b).day;
   }
 
   function addOrderFor(existing: Branch | null) {
@@ -1854,10 +1924,13 @@ function MainApp() {
 
     let targetBranch: Branch;
     let assignedDay: DayCode;
+    let assignedTruck: TruckId = 'main';
 
     if (existing) {
       targetBranch = existing;
-      assignedDay = slotDayFor(existing);
+      const slot = slotFor(existing);
+      assignedDay = slot.day;
+      assignedTruck = slot.truck;
       setBranches((prev) =>
         prev.map((b) =>
           b.id === existing.id
@@ -1868,7 +1941,9 @@ function MainApp() {
     } else {
       const homeDay = safeDayFor({ city: rawCity }, inferFixedDayByCity(rawCity, branches));
       const newId = `b-auto-${Date.now()}`;
-      assignedDay = slotDayFor({ id: newId, city: rawCity, day: homeDay });
+      const slot = slotFor({ id: newId, city: rawCity, day: homeDay });
+      assignedDay = slot.day;
+      assignedTruck = slot.truck;
       const newBranch: Branch = {
         id: newId,
         chain: rawChain.split(' ')[0] || 'כללי',
@@ -1914,22 +1989,26 @@ function MainApp() {
       returnsNote: targetBranch.returnsNote || '',
       orderNote: '',
       delivered: false,
+      truck: assignedTruck === 'contractor' ? 'contractor' : undefined,
     };
 
     setWeeklyOrders((prev) => [newOrder, ...prev]);
+    if (assignedTruck === 'contractor') addContractorTruck(assignedDay);
+    else setSelectedTruck('main');
     setLastAdded({ orderId: newOrder.id, branchId: targetBranch.id });
     const alreadyThere = weeklyOrders.some(
-      (o) => o.day === assignedDay && o.branchId === targetBranch.id && !o.delivered && !o.status
+      (o) => o.day === assignedDay && truckOf(o) === assignedTruck && o.branchId === targetBranch.id && !o.delivered && !o.status
     );
-    const stopsAfter = stopsByDay[assignedDay] + (alreadyThere ? 0 : 1);
+    const stopsAfter = stopsByDayTruck(assignedDay, assignedTruck) + (alreadyThere ? 0 : 1);
+    const truckNote = assignedTruck === 'contractor' || contractorOn(assignedDay) ? `, ${TRUCK_LABELS[assignedTruck]}` : '';
     const loadNote =
       stopsAfter > DAY_STOP_MAX
-        ? ` ⚠️ יום ${DAY_SHORT_LABELS[assignedDay]} עם ${stopsAfter} עצירות, יותר מ־${DAY_STOP_MAX}. כדאי להעביר משהו ליום אחר`
+        ? ` ⚠️ ${stopsAfter} עצירות, יותר מ־${DAY_STOP_MAX}. אפשר להוסיף משאית קבלן או להעביר משהו ליום אחר`
         : stopsAfter > DAY_STOP_LIMIT
-        ? ` ⚠️ יום ${DAY_SHORT_LABELS[assignedDay]} עם ${stopsAfter} עצירות`
-        : ` (${stopsAfter} עצירות ביום הזה)`;
+        ? ` ⚠️ ${stopsAfter} עצירות במשאית הזו`
+        : ` (${stopsAfter} עצירות במשאית הזו)`;
     setLastAssignedMsg(
-      `✅ ${targetBranch.name} נכנס ליום ${DAY_SHORT_LABELS[assignedDay]} • ${orderPalletsInput} משטחים${loadNote}`
+      `✅ ${targetBranch.name} נכנס ליום ${DAY_SHORT_LABELS[assignedDay]}${truckNote} • ${orderPalletsInput} משטחים${loadNote}`
     );
     handleDayChange(assignedDay);
 
@@ -2311,8 +2390,11 @@ function MainApp() {
   );
 
   const orderBranchIdsForDay = useMemo(
-    () => new Set(weeklyOrders.filter((o) => o.day === selectedDay).map((o) => o.branchId)),
-    [weeklyOrders, selectedDay]
+    () =>
+      new Set(
+        weeklyOrders.filter((o) => o.day === selectedDay && truckOf(o) === selectedTruck).map((o) => o.branchId)
+      ),
+    [weeklyOrders, selectedDay, selectedTruck]
   );
 
   const activeDayCount = orderBranchIdsForDay.size;
@@ -2376,7 +2458,7 @@ function MainApp() {
   const runStops = useMemo(() => {
     const byBranch = new Map<string, WeeklyOrder[]>();
     weeklyOrders
-      .filter((o) => o.day === selectedDay)
+      .filter((o) => o.day === selectedDay && truckOf(o) === selectedTruck)
       .forEach((o) => byBranch.set(o.branchId, [...(byBranch.get(o.branchId) || []), o]));
     return stopsWithEta
       .map((st, idx) => ({ ...st, num: idx + 1, orders: byBranch.get(st.branch.id) || [] }))
@@ -2398,7 +2480,7 @@ function MainApp() {
           hasReturns: st.orders.some((o) => o.hasReturns) || st.branch.hasReturns,
         };
       });
-  }, [stopsWithEta, weeklyOrders, selectedDay]);
+  }, [stopsWithEta, weeklyOrders, selectedDay, selectedTruck]);
 
   const runCounts = useMemo(() => {
     const done = runStops.filter((s) => s.status === 'done');
@@ -2416,7 +2498,7 @@ function MainApp() {
 
   const reportText = useMemo(() => {
     const lines = [
-      `📋 דוח חלוקה • יום ${DAY_SHORT_LABELS[selectedDay]}`,
+      `📋 דוח חלוקה • יום ${DAY_SHORT_LABELS[selectedDay]}${contractorOn(selectedDay) ? ` • ${TRUCK_LABELS[selectedTruck]}` : ''}`,
       `✅ סופק: ${runCounts.done} מתוך ${runCounts.total} • ${runCounts.palletsDone} משטחים`,
     ];
     if (runCounts.failed > 0) {
@@ -2430,7 +2512,7 @@ function MainApp() {
       runStops.filter((s) => s.status === 'open').forEach((s) => lines.push(`• ${s.branch.name}, ${s.branch.city}`));
     }
     return lines.join('\n');
-  }, [runStops, runCounts, selectedDay]);
+  }, [runStops, runCounts, selectedDay, selectedTruck, contractorOn]);
 
   async function copyReport() {
     try {
@@ -2878,6 +2960,15 @@ function MainApp() {
                   <button type="button" onClick={() => setOrderPalletsInput(orderPalletsInput + 1)}>+</button>
                 </div>
               </div>
+              <div className="qa-truck">
+                <span>משאית:</span>
+                <button type="button" className={`chip ${quickTruck === 'main' ? 'on' : ''}`} onClick={() => setQuickTruck('main')}>
+                  🚚 ראשית
+                </button>
+                <button type="button" className={`chip ${quickTruck === 'contractor' ? 'on' : ''}`} onClick={() => setQuickTruck('contractor')}>
+                  🚛 קבלן
+                </button>
+              </div>
               <div className="qa-chains">
                 {orderChains.map((c) => (
                   <button
@@ -2968,14 +3059,22 @@ function MainApp() {
               <div className="zm-row zm-total">
                 <span className="zm-zone">עצירות (עד {DAY_STOP_LIMIT})</span>
                 {DAYS_LIST.map((d) => {
-                  const st = stopsByDay[d];
+                  const st = Math.max(stopsByDayTruck(d, 'main'), stopsByDayTruck(d, 'contractor'));
+                  const hasC = contractorOn(d);
                   const pl = weeklyOrders.filter((o) => o.day === d).reduce((sum, o) => sum + o.pallets, 0);
                   return (
                     <span
                       key={d}
                       className={`zm-cell ${st > DAY_STOP_MAX ? 'over' : st > DAY_STOP_LIMIT ? 'warn' : ''}`}
                     >
-                      <b>{st ? `${st}/${DAY_STOP_LIMIT}` : ''}</b>
+                      <b>
+                        {hasC
+                          ? `${stopsByDayTruck(d, 'main')}+${stopsByDayTruck(d, 'contractor')}`
+                          : st
+                          ? `${st}/${DAY_STOP_LIMIT}`
+                          : ''}
+                      </b>
+                      {hasC && <small>🚛 קבלן</small>}
                       {pl > 0 && <small>{pl} מש׳</small>}
                     </span>
                   );
@@ -2993,7 +3092,22 @@ function MainApp() {
                 <h2>
                   יום {DAY_SHORT_LABELS[selectedDay]} • {weeklyOrders.filter((o) => o.day === selectedDay).length} הזמנות •{' '}
                   {weeklyOrders.filter((o) => o.day === selectedDay).reduce((sum, o) => sum + o.pallets, 0)} משטחים
+                  <small className="dd-trucks">
+                    🚚 ראשית {stopsByDayTruck(selectedDay, 'main')}/{DAY_STOP_LIMIT}
+                    {contractorOn(selectedDay) && <> • 🚛 קבלן {stopsByDayTruck(selectedDay, 'contractor')}/{DAY_STOP_LIMIT}</>}
+                  </small>
                 </h2>
+                {contractorOn(selectedDay) ? (
+                  !weeklyOrders.some((o) => o.day === selectedDay && truckOf(o) === 'contractor') && (
+                    <button type="button" className="btn btn-xs" onClick={() => removeContractorTruck(selectedDay)}>
+                      הסר משאית קבלן
+                    </button>
+                  )
+                ) : (
+                  <button type="button" className="btn btn-xs" onClick={() => addContractorTruck(selectedDay)}>
+                    + משאית קבלן
+                  </button>
+                )}
                 <button
                   type="button"
                   className="btn btn-gold btn-sm"
@@ -3081,6 +3195,16 @@ function MainApp() {
                                     )}
 
                                     <div className="order-move-row">
+                                      {contractorOn(ord.day) && (
+                                        <button
+                                          type="button"
+                                          className={`btn btn-xs truck-tag ${truckOf(ord) === 'contractor' ? 'contractor' : ''}`}
+                                          onClick={() => setOrderTruck(ord.id, truckOf(ord) === 'contractor' ? 'main' : 'contractor')}
+                                          aria-label="העבר משאית"
+                                        >
+                                          {truckOf(ord) === 'contractor' ? '🚛 קבלן' : '🚚 ראשית'} ⇄
+                                        </button>
+                                      )}
                                       <select
                                         className="order-day-select"
                                         aria-label="שנה יום הזמנה"
@@ -3267,6 +3391,20 @@ function MainApp() {
                   <small>{weeklyOrders.filter((o) => o.day === d).length}</small>
                 </button>
               ))}
+            </div>
+            <div className="truck-switch">
+              <button type="button" className={selectedTruck === 'main' ? 'on' : ''} onClick={() => setSelectedTruck('main')}>
+                🚚 ראשית <small>{stopsByDayTruck(selectedDay, 'main')}/{DAY_STOP_LIMIT}</small>
+              </button>
+              {contractorOn(selectedDay) ? (
+                <button type="button" className={selectedTruck === 'contractor' ? 'on' : ''} onClick={() => setSelectedTruck('contractor')}>
+                  🚛 קבלן <small>{stopsByDayTruck(selectedDay, 'contractor')}/{DAY_STOP_LIMIT}</small>
+                </button>
+              ) : (
+                <button type="button" className="add" onClick={() => addContractorTruck(selectedDay)}>
+                  + משאית קבלן
+                </button>
+              )}
             </div>
             <div className="route-hero">
               <div className="rh-summary">
@@ -3572,6 +3710,20 @@ function MainApp() {
                   <small>{weeklyOrders.filter((o) => o.day === d).length}</small>
                 </button>
               ))}
+            </div>
+            <div className="truck-switch">
+              <button type="button" className={selectedTruck === 'main' ? 'on' : ''} onClick={() => setSelectedTruck('main')}>
+                🚚 ראשית <small>{stopsByDayTruck(selectedDay, 'main')}/{DAY_STOP_LIMIT}</small>
+              </button>
+              {contractorOn(selectedDay) ? (
+                <button type="button" className={selectedTruck === 'contractor' ? 'on' : ''} onClick={() => setSelectedTruck('contractor')}>
+                  🚛 קבלן <small>{stopsByDayTruck(selectedDay, 'contractor')}/{DAY_STOP_LIMIT}</small>
+                </button>
+              ) : (
+                <button type="button" className="add" onClick={() => addContractorTruck(selectedDay)}>
+                  + משאית קבלן
+                </button>
+              )}
             </div>
 
             <div className="run-tabs">

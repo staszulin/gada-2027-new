@@ -2621,7 +2621,6 @@ function MainApp() {
       );
       if (st.branch.address) lines.push(`📍 ${st.branch.address}`);
     });
-    lines.push('', `השעות משוערות, יציאה מקצרין ב-${departureTime}.`);
     return lines.join('\n');
   }, [merchStops, selectedDay, selectedTruck, contractorOn, departureTime]);
 

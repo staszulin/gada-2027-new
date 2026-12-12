@@ -1181,6 +1181,8 @@ function MainApp() {
   const [cloudBackupMsg, setCloudBackupMsg] = useState<string>('');
   const remoteB = useRef<Record<string, string>>({});
   const remoteO = useRef<Record<string, string>>({});
+  // days that have the contractor's truck, as the cloud last had them (cd: { 'א': true, ... })
+  const remoteCd = useRef<string>('');
   const syncReady = useRef<boolean>(false);
   const freshConnect = useRef<boolean>(false);
   const lastV = useRef<string | undefined>(undefined);
@@ -1188,8 +1190,8 @@ function MainApp() {
   const lastFullO = useRef<number>(0);
   const lastFullB = useRef<number>(0);
   const backupCheckedFor = useRef<string>('');
-  const stateRef = useRef({ branches, weeklyOrders });
-  stateRef.current = { branches, weeklyOrders };
+  const stateRef = useRef({ branches, weeklyOrders, contractorDaysSet });
+  stateRef.current = { branches, weeklyOrders, contractorDaysSet };
   const busy = useRef<boolean>(false);
 
   function snapshotMaps(bs: Branch[], os: WeeklyOrder[]) {
@@ -1309,8 +1311,13 @@ function MainApp() {
       return count > 0;
     };
     const branchesChanged = diffInto('b', b, remoteB.current);
-    const ordersChanged = diffInto('o', o, remoteO.current);
-    return { patch, b, o, branchesChanged, ordersChanged };
+    let ordersChanged = diffInto('o', o, remoteO.current);
+    const cd = cdKey(stateRef.current.contractorDaysSet);
+    if (cd !== remoteCd.current) {
+      patch['cd'] = cdObject(cd);
+      ordersChanged = true;
+    }
+    return { patch, b, o, cd, branchesChanged, ordersChanged };
   }
 
   async function readMeta(code: string): Promise<{ v?: string; bv?: string; lastBackup?: string }> {
@@ -1321,7 +1328,7 @@ function MainApp() {
   }
 
   async function pushIfNeeded(code: string) {
-    const { patch, b, o, branchesChanged, ordersChanged } = buildPatch();
+    const { patch, b, o, cd, branchesChanged, ordersChanged } = buildPatch();
     if (!branchesChanged && !ordersChanged) return;
     // if nobody else wrote since our last read, we can skip downloading our own change back
     let before: { v?: string; bv?: string } = {};
@@ -1341,6 +1348,7 @@ function MainApp() {
     if (!res.ok) throw new Error('write ' + res.status);
     remoteB.current = b;
     remoteO.current = o;
+    remoteCd.current = cd;
     if (before.v === lastV.current) lastV.current = v;
     if (branchesChanged && before.bv === lastBv.current) lastBv.current = v;
     saveSyncBase(code);
@@ -1369,7 +1377,11 @@ function MainApp() {
       markSyncOk();
       return;
     }
-    const [rawO, rawB] = await Promise.all([needO ? getJson(`${code}/o`) : null, needB ? getJson(`${code}/b`) : null]);
+    const [rawO, rawB, rawCd] = await Promise.all([
+      needO ? getJson(`${code}/o`) : null,
+      needB ? getJson(`${code}/b`) : null,
+      needO ? getJson(`${code}/cd`) : null,
+    ]);
     // local edits still waiting to go up: push them first, read again next round
     const pending = buildPatch();
     if (pending.branchesChanged || pending.ordersChanged) return;
@@ -1382,6 +1394,11 @@ function MainApp() {
       if (!sameAsRemote(remoteO.current, snap)) {
         remoteO.current = snap;
         setWeeklyOrders(list);
+      }
+      const cloudCd = cdFromCloud(rawCd);
+      if (cloudCd !== remoteCd.current) {
+        remoteCd.current = cloudCd;
+        setContractorDaysSet(cdList(cloudCd));
       }
       lastV.current = meta.v;
       lastFullO.current = now;
@@ -1431,12 +1448,14 @@ function MainApp() {
         body: JSON.stringify({
           b: Object.fromEntries(Object.entries(snap.b).map(([k, x]) => [k, JSON.parse(x)])),
           o: Object.fromEntries(Object.entries(snap.o).map(([k, x]) => [k, JSON.parse(x)])),
+          cd: cdObject(cdKey(local.contractorDaysSet)),
           meta: { v, bv: v },
         }),
       });
       if (!put.ok) throw new Error('write ' + put.status);
       remoteB.current = snap.b;
       remoteO.current = snap.o;
+      remoteCd.current = cdKey(local.contractorDaysSet);
       lastV.current = v;
       lastBv.current = v;
       setSyncMsg('הקוד חדש: העליתי את הנתונים מהמכשיר הזה לענן.');
@@ -1510,6 +1529,15 @@ function MainApp() {
       lastBv.current = meta.bv;
       setBranches(nextBranches);
       setWeeklyOrders(nextOrders);
+      // the cloud decides which days have the contractor's truck; a phone joining for the first time
+      // keeps its own days only when the cloud has none yet
+      const cloudCd = cdFromCloud(data.cd);
+      if (cloudCd || !freshConnect.current) {
+        remoteCd.current = cloudCd;
+        setContractorDaysSet(cdList(cloudCd));
+      } else {
+        remoteCd.current = '';
+      }
       await removeJunk(code, rb.junk, ro.junk);
       const kept: string[] = [];
       if (addedOrders > 0) kept.push(`${addedOrders} הזמנות`);
@@ -1683,7 +1711,7 @@ function MainApp() {
     }, 900);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [branches, weeklyOrders, syncCode]);
+  }, [branches, weeklyOrders, contractorDaysSet, syncCode]);
 
   function connectSync(code: string) {
     const c = code.trim().toLowerCase().replace(/[^a-z0-9\-]/g, '');
@@ -1709,6 +1737,7 @@ function MainApp() {
     }
     remoteB.current = {};
     remoteO.current = {};
+    remoteCd.current = '';
     lastV.current = undefined;
     lastBv.current = undefined;
     setCloudBackups(null);
@@ -4870,6 +4899,23 @@ function MainApp() {
       </main>
     </div>
   );
+}
+
+// contractor days in a fixed order, as text, so two phones compare them simply
+function cdKey(days: DayCode[]): string {
+  return DAYS_LIST.filter((d) => days.includes(d)).join(',');
+}
+function cdList(key: string): DayCode[] {
+  return key ? (key.split(',') as DayCode[]) : [];
+}
+function cdObject(key: string): Record<string, true> | null {
+  const list = cdList(key);
+  return list.length ? Object.fromEntries(list.map((d) => [d, true as const])) : null;
+}
+function cdFromCloud(raw: unknown): string {
+  if (!raw || typeof raw !== 'object') return '';
+  const r = raw as Record<string, unknown>;
+  return cdKey(DAYS_LIST.filter((d) => r[d]));
 }
 
 // The whole week at a glance: one column per day and one for what goes out with Cheetah,

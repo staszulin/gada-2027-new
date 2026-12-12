@@ -64,6 +64,9 @@ export type WeeklyOrder = {
   early?: boolean;
   // Jerusalem orders wait for a special Jerusalem run until Stas picks its day
   jerHold?: boolean;
+  // sent with the Cheetah delivery company instead of a truck (usually a few cartons)
+  cheetah?: boolean;
+  cartons?: number;
 };
 
 type ParsedWaLine = {
@@ -1004,6 +1007,8 @@ function normalizeOrderRemote(r: Record<string, unknown>, i: number): WeeklyOrde
     merch: typeof r.merch === 'boolean' ? r.merch : undefined,
     early: typeof r.early === 'boolean' ? r.early : undefined,
     jerHold: r.jerHold ? true : undefined,
+    cheetah: r.cheetah ? true : undefined,
+    cartons: Number(r.cartons) > 0 ? Number(r.cartons) : undefined,
   } as WeeklyOrder;
 }
 
@@ -1061,7 +1066,12 @@ function MainApp() {
   const [quickMerch, setQuickMerch] = useState(false);
   const [quickEarly, setQuickEarly] = useState(false);
   // orders on the board; Jerusalem orders waiting for their special run are kept apart
-  const dayOrders = useMemo(() => weeklyOrders.filter((o) => !o.jerHold), [weeklyOrders]);
+  // orders that go on a truck; Jerusalem orders waiting for their run and Cheetah shipments are kept apart
+  const dayOrders = useMemo(() => weeklyOrders.filter((o) => !o.jerHold && !o.cheetah), [weeklyOrders]);
+  const cheetahOrders = useMemo(() => weeklyOrders.filter((o) => o.cheetah), [weeklyOrders]);
+  const [weekView, setWeekView] = useState<'board' | 'table'>('board');
+  const [quickCheetah, setQuickCheetah] = useState(false);
+  const [editingOrderId, setEditingOrderId] = useState<string>('');
   const jerHeld = useMemo(() => weeklyOrders.filter((o) => o.jerHold && !o.delivered && !o.status), [weeklyOrders]);
   const [jerRunDay, setJerRunDay] = useState<DayCode>('א');
 
@@ -1886,6 +1896,40 @@ function MainApp() {
   }
 
   // merchandiser / early-morning for this order only (the branch setting stays the default)
+  // move an order to Cheetah (cartons) or back onto the truck on its day
+  function setOrderCheetah(orderId: string, on: boolean) {
+    setWeeklyOrders((prev) =>
+      prev.map((o) =>
+        o.id !== orderId
+          ? o
+          : on
+          ? { ...o, cheetah: true, cartons: o.cartons || 1, jerHold: undefined, truck: undefined, loaded: undefined }
+          : { ...o, cheetah: undefined, cartons: undefined, pallets: o.pallets || 1 }
+      )
+    );
+  }
+
+  function patchOrder(orderId: string, patch: Partial<WeeklyOrder>) {
+    setWeeklyOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, ...patch } : o)));
+  }
+
+  // how the order leaves: on the main truck, the contractor's truck, or with Cheetah
+  function setOrderWay(orderId: string, way: TruckId | 'cheetah') {
+    const ord = weeklyOrders.find((o) => o.id === orderId);
+    if (!ord) return;
+    if (way === 'cheetah') {
+      setOrderCheetah(orderId, true);
+      return;
+    }
+    if (ord.cheetah) setOrderCheetah(orderId, false);
+    setOrderTruck(orderId, way);
+    if (way === 'contractor') addContractorTruck(ord.day);
+  }
+
+  function setOrderCartons(orderId: string, cartons: number) {
+    setWeeklyOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, cartons: Math.max(1, cartons) } : o)));
+  }
+
   function setOrderFlag(orderId: string, field: 'merch' | 'early', value: boolean) {
     setWeeklyOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, [field]: value } : o)));
   }
@@ -1978,6 +2022,30 @@ function MainApp() {
       targetBranch = newBranch;
     }
 
+    if (quickCheetah) {
+      const cOrder: WeeklyOrder = {
+        id: `ord-${Date.now()}`,
+        branchId: targetBranch.id,
+        branchName: targetBranch.name,
+        city: targetBranch.city,
+        day: assignedDay,
+        pallets: 0,
+        hasReturns: false,
+        returnsNote: '',
+        orderNote: '',
+        delivered: false,
+        cheetah: true,
+        cartons: orderPalletsInput,
+      };
+      setWeeklyOrders((prev) => [cOrder, ...prev]);
+      setLastAdded({ orderId: cOrder.id, branchId: targetBranch.id });
+      setLastAssignedMsg(`📦 ${targetBranch.name} יוצא עם צ'יטה • ${orderPalletsInput} קרטונים`);
+      setOrderCityInput('');
+      setOrderPalletsInput(1);
+      setQuickCheetah(false);
+      return;
+    }
+
     const holdJer = zoneOfBranch(targetBranch) === 'jer';
     if (holdJer) assignedTruck = 'main';
     const newOrder: WeeklyOrder = {
@@ -2058,7 +2126,7 @@ function MainApp() {
     setBranches(nextBranches);
     setWeeklyOrders((prev) =>
       prev.map((o) => {
-        if (o.dueDate || o.jerHold || !dayById[o.branchId]) return o;
+        if (o.dueDate || o.jerHold || o.cheetah || !dayById[o.branchId]) return o;
         const b = branches.find((x) => x.id === o.branchId);
         if (b && zoneOfBranch(b) === 'jer' && !o.delivered && !o.status) return { ...o, jerHold: true, truck: undefined };
         // center orders may sit on either center day
@@ -2910,6 +2978,125 @@ function MainApp() {
       </nav>
 
       <main>
+        {editingOrderId && !editingBranch && (() => {
+          const o = weeklyOrders.find((x) => x.id === editingOrderId);
+          if (!o) return null;
+          const b = branchById.get(o.branchId);
+          const way: TruckId | 'cheetah' = o.cheetah ? 'cheetah' : truckOf(o);
+          const isMerch = o.merch ?? Boolean(b?.needsMerchandiser);
+          const isEarly = o.early ?? Boolean(b?.earlyDropoff);
+          const qty = o.cheetah ? o.cartons || 1 : o.pallets;
+          const setQty = (n: number) =>
+            o.cheetah ? setOrderCartons(o.id, n) : patchOrder(o.id, { pallets: Math.max(1, n) });
+          const close = () => setEditingOrderId('');
+          return (
+            <div className="sheet-backdrop" onClick={close}>
+              <div className="card modal-card sheet order-sheet" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+                <div className="sheet-head">
+                  <div>
+                    <h2>{o.branchName}</h2>
+                    <small>{b?.address?.trim() ? b.address : o.city}</small>
+                  </div>
+                  <button type="button" className="sheet-x" aria-label="סגור" onClick={close}>✕</button>
+                </div>
+
+                <div className="os-label">איך יוצא</div>
+                <div className="os-chips">
+                  {(['main', 'contractor', 'cheetah'] as const).map((w) => (
+                    <button key={w} type="button" className={`chip ${way === w ? 'on' : ''}`} onClick={() => setOrderWay(o.id, w)}>
+                      {w === 'main' ? '🚚 משאית ראשית' : w === 'contractor' ? '🚛 משאית קבלן' : "📦 צ'יטה"}
+                    </button>
+                  ))}
+                </div>
+
+                {!o.cheetah && (
+                  <>
+                    <div className="os-label">יום</div>
+                    <div className="os-chips">
+                      {DAYS_LIST.map((d) => {
+                        const blocked = dayBlockedFor(b || { city: o.city, zone: undefined }, d);
+                        return (
+                          <button
+                            key={d}
+                            type="button"
+                            disabled={blocked}
+                            title={blocked ? 'ביום חמישי לא יוצאים לדרום ולירושלים' : undefined}
+                            className={`chip ${o.day === d && !o.jerHold ? 'on' : ''}`}
+                            onClick={() => {
+                              changeOrderDay(o.id, d);
+                              if (o.jerHold) patchOrder(o.id, { jerHold: undefined, day: d, dueDate: undefined });
+                            }}
+                          >
+                            {DAY_SHORT_LABELS[d]}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {b && b.day !== o.day && <small className="os-hint">היום הקבוע של הסניף: {DAY_SHORT_LABELS[b.day]}</small>}
+                  </>
+                )}
+
+                <div className="os-label">{o.cheetah ? 'קרטונים' : 'משטחים'}</div>
+                <div className="stepper os-stepper">
+                  <button type="button" onClick={() => setQty(qty - 1)}>−</button>
+                  <b>{qty}</b>
+                  <button type="button" onClick={() => setQty(qty + 1)}>+</button>
+                </div>
+
+                {!o.cheetah && (
+                  <div className="os-chips os-gap">
+                    <button type="button" className={`chip ${isMerch ? 'on' : ''}`} aria-pressed={isMerch} onClick={() => setOrderFlag(o.id, 'merch', !isMerch)}>
+                      👷 סדרן
+                    </button>
+                    <button type="button" className={`chip ${isEarly ? 'on' : ''}`} aria-pressed={isEarly} onClick={() => setOrderFlag(o.id, 'early', !isEarly)}>
+                      🌅 מוקדם
+                    </button>
+                    <button type="button" className={`chip ${o.hasReturns ? 'on' : ''}`} aria-pressed={o.hasReturns} onClick={() => patchOrder(o.id, { hasReturns: !o.hasReturns })}>
+                      🔄 החזרות
+                    </button>
+                  </div>
+                )}
+
+                <label className="os-note">
+                  הערה
+                  <input value={o.orderNote} placeholder="לדוגמה: להתקשר לפני הגעה" onChange={(e) => patchOrder(o.id, { orderNote: e.target.value })} />
+                </label>
+
+                <div className="os-actions">
+                  <button type="button" className={`btn ${o.delivered ? 'btn-done' : ''}`} onClick={() => toggleOrderDelivered(o.id, o.branchId)}>
+                    {o.delivered ? (o.cheetah ? '✔ נשלח' : '✔ סופק') : o.cheetah ? 'סמן נשלח' : 'סמן סופק'}
+                  </button>
+                  {b && (
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => {
+                        setIsAddingNew(false);
+                        setEditingBranch(b);
+                      }}
+                    >
+                      ✏️ פרטי הסניף (כתובת, רשת…)
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-danger"
+                    onClick={() => {
+                      if (!window.confirm(`למחוק את ההזמנה של ${o.branchName}?`)) return;
+                      removeWeeklyOrder(o.id, o.branchId);
+                      close();
+                    }}
+                  >
+                    🗑 מחק הזמנה
+                  </button>
+                  <button type="button" className="btn btn-gold" onClick={close}>
+                    סיום
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
         {editingBranch && (
           <div className="sheet-backdrop" onClick={closeEditor}>
           <div className="card modal-card sheet" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
@@ -3170,7 +3357,7 @@ function MainApp() {
                   autoComplete="off"
                   enterKeyHint="search"
                 />
-                <div className="stepper" aria-label="משטחים">
+                <div className="stepper" aria-label={quickCheetah ? 'קרטונים' : 'משטחים'}>
                   <button type="button" onClick={() => setOrderPalletsInput(Math.max(1, orderPalletsInput - 1))}>−</button>
                   <b>{orderPalletsInput}</b>
                   <button type="button" onClick={() => setOrderPalletsInput(orderPalletsInput + 1)}>+</button>
@@ -3189,6 +3376,9 @@ function MainApp() {
                 </button>
                 <button type="button" className={`chip ${quickEarly ? 'on' : ''}`} aria-pressed={quickEarly} onClick={() => setQuickEarly(!quickEarly)}>
                   🌅 מוקדם
+                </button>
+                <button type="button" className={`chip ${quickCheetah ? 'on' : ''}`} aria-pressed={quickCheetah} onClick={() => setQuickCheetah(!quickCheetah)}>
+                  📦 צ'יטה{quickCheetah ? ` (${orderPalletsInput} קרטונים)` : ''}
                 </button>
               </div>
               <div className="qa-chains">
@@ -3241,6 +3431,31 @@ function MainApp() {
               )}
             </form>
 
+            <div className="week-switch" role="tablist">
+              <button type="button" role="tab" aria-selected={weekView === 'board'} className={weekView === 'board' ? 'on' : ''} onClick={() => setWeekView('board')}>
+                🗂 לוח
+              </button>
+              <button type="button" role="tab" aria-selected={weekView === 'table'} className={weekView === 'table' ? 'on' : ''} onClick={() => setWeekView('table')}>
+                📋 טבלת השבוע
+              </button>
+            </div>
+
+            {weekView === 'table' && (
+              <WeekTable
+                dayOrders={dayOrders}
+                cheetahOrders={cheetahOrders}
+                branchById={branchById}
+                zoneOf={zoneOfOrder}
+                onOpen={setEditingOrderId}
+                contractorOn={contractorOn}
+                onAddContractor={addContractorTruck}
+                onRemoveContractor={removeContractorTruck}
+                onMoveTruck={setOrderTruck}
+              />
+            )}
+
+            {weekView === 'board' && (
+            <>
             <div className="card zone-matrix">
               <div className="zm-row zm-head">
                 <span className="zm-zone">אזור</span>
@@ -3555,6 +3770,9 @@ function MainApp() {
                                       >
                                         {ord.delivered ? '✔ סופק' : 'סמן סופק'}
                                       </button>
+                                      <button type="button" className="btn btn-xs" onClick={() => setOrderCheetah(ord.id, true)}>
+                                        📦 לצ'יטה
+                                      </button>
                                       {branchInfo && (
                                         <button
                                           type="button"
@@ -3583,6 +3801,42 @@ function MainApp() {
                 );
               })}
             </div>
+
+            {cheetahOrders.length > 0 && (
+              <div className="cheetah-run">
+                <div className="jer-head">
+                  <b>
+                    📦 יוצא עם צ'יטה: {cheetahOrders.length} סניפים • {cheetahOrders.reduce((sum, o) => sum + (o.cartons || 1), 0)} קרטונים
+                  </b>
+                  <small>לא עולה על המשאית. נשלח עם צ'יטה משלוחים.</small>
+                </div>
+                <ul>
+                  {cheetahOrders.map((o) => (
+                    <li key={o.id} className={o.delivered ? 'stop-done' : ''}>
+                      <span>
+                        {o.branchName} • {o.city}
+                      </span>
+                      <span className="stepper stepper-sm" aria-label="קרטונים">
+                        <button type="button" onClick={() => setOrderCartons(o.id, (o.cartons || 1) - 1)}>−</button>
+                        <b>{o.cartons || 1} קר׳</b>
+                        <button type="button" onClick={() => setOrderCartons(o.id, (o.cartons || 1) + 1)}>+</button>
+                      </span>
+                      <button type="button" className={`btn btn-xs ${o.delivered ? 'btn-done' : ''}`} onClick={() => toggleOrderDelivered(o.id, o.branchId)}>
+                        {o.delivered ? '✔ נשלח' : 'סמן נשלח'}
+                      </button>
+                      <button type="button" className="btn btn-xs" onClick={() => setOrderCheetah(o.id, false)}>
+                        🚚 למשאית
+                      </button>
+                      <button type="button" className="btn btn-xs btn-del" onClick={() => removeWeeklyOrder(o.id, o.branchId)}>
+                        ✕
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            </>
+            )}
 
             <details className="add-orders" open={weeklyOrders.length === 0}>
               <summary>📲 הדבקה מוואטסאפ (כמה הזמנות ביחד)</summary>
@@ -4614,6 +4868,170 @@ function MainApp() {
 
         <footer>כל הזכויות שמורות לסטס זולין</footer>
       </main>
+    </div>
+  );
+}
+
+// The whole week at a glance: one column per day and one for what goes out with Cheetah,
+// each stop with its branch details and address.
+function WeekTable(props: {
+  dayOrders: WeeklyOrder[];
+  cheetahOrders: WeeklyOrder[];
+  branchById: Map<string, Branch>;
+  zoneOf: (o: WeeklyOrder) => ZoneId;
+  onOpen: (id: string) => void;
+  contractorOn: (d: DayCode) => boolean;
+  onAddContractor: (d: DayCode) => void;
+  onRemoveContractor: (d: DayCode) => void;
+  onMoveTruck: (id: string, t: TruckId) => void;
+}) {
+  const { dayOrders, cheetahOrders, branchById, zoneOf } = props;
+  const zoneRank = (o: WeeklyOrder) => ZONES.findIndex((z) => z.id === zoneOf(o));
+  const sortStops = (os: WeeklyOrder[]) =>
+    os.slice().sort((a, b) => zoneRank(a) - zoneRank(b) || a.city.localeCompare(b.city, 'he') || a.branchName.localeCompare(b.branchName, 'he'));
+  // stops still to drive to: one per branch, delivered ones left out
+  const stopsOf = (os: WeeklyOrder[]) => new Set(os.filter((o) => !o.delivered && !o.status).map((o) => o.branchId)).size;
+  const palletsOf = (os: WeeklyOrder[]) => os.reduce((s, o) => s + o.pallets, 0);
+
+  const card = (o: WeeklyOrder, cheetah: boolean, split: boolean) => {
+    const b = branchById.get(o.branchId);
+    const isMerch = o.merch ?? Boolean(b?.needsMerchandiser);
+    const isEarly = o.early ?? Boolean(b?.earlyDropoff);
+    const onContractor = truckOf(o) === 'contractor';
+    return (
+      <div
+        key={o.id}
+        role="button"
+        tabIndex={0}
+        className={`wt-stop ${o.delivered || o.status === 'done' ? 'done' : ''}`}
+        onClick={() => props.onOpen(o.id)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            props.onOpen(o.id);
+          }
+        }}
+        aria-label={`ערוך ${o.branchName}`}
+      >
+        <div className="wt-title">
+          <b>{o.branchName}</b>
+          <span className="pallet-pill">{cheetah ? `${o.cartons || 1} קר׳` : `${o.pallets} מש׳`}</span>
+        </div>
+        <div className="wt-line">
+          {b?.chain && <span>{b.chain}</span>}
+          <span>{o.city}</span>
+          {!cheetah && <span>{ZONES.find((z) => z.id === zoneOf(o))?.label}</span>}
+        </div>
+        <div className="wt-addr">{b?.address?.trim() ? `📍 ${b.address}` : '📍 אין כתובת'}</div>
+        {(b?.opening || isMerch || isEarly || b?.requiresEuroPallet || o.hasReturns) && (
+          <div className="wt-tags">
+            {b?.opening && <span>🕗 {b.opening}</span>}
+            {isEarly && <span>🌅 מוקדם</span>}
+            {isMerch && <span>👷 סדרן</span>}
+            {b?.requiresEuroPallet && <span className="bad">🚨 יורו</span>}
+            {o.hasReturns && <span>🔄 החזרות</span>}
+          </div>
+        )}
+        {o.orderNote && <div className="wt-note">📝 {o.orderNote}</div>}
+        <div className="wt-foot">
+          <span className="wt-edit">✏️ לחץ לעריכה</span>
+          {split && (
+            <button
+              type="button"
+              className="btn btn-xs wt-move"
+              onClick={(e) => {
+                e.stopPropagation();
+                props.onMoveTruck(o.id, onContractor ? 'main' : 'contractor');
+              }}
+            >
+              {onContractor ? '⇄ למשאית שלנו' : '⇄ לקבלן'}
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const group = (title: string, cls: string, os: WeeklyOrder[]) => {
+    const st = stopsOf(os);
+    return (
+      <div className={`wt-group ${cls}`}>
+        <div className="wt-group-head">
+          <b>{title}</b>
+          <small className={st > DAY_STOP_MAX ? 'over' : st > DAY_STOP_LIMIT ? 'warn' : ''}>
+            {st}/{DAY_STOP_LIMIT} עצירות • {palletsOf(os)} מש׳
+          </small>
+        </div>
+        {os.length === 0 && <div className="wt-empty">אין עדיין. העבר לכאן סניפים בכפתור ⇄</div>}
+        {os.map((o) => card(o, false, true))}
+      </div>
+    );
+  };
+
+  return (
+    <div className="card week-table-card">
+      <div className="week-table-scroll">
+        <div className="week-table">
+          {DAYS_LIST.map((d) => {
+            const os = sortStops(dayOrders.filter((o) => o.day === d));
+            const split = props.contractorOn(d);
+            const st = stopsOf(os);
+            const mine = os.filter((o) => truckOf(o) === 'main');
+            const theirs = os.filter((o) => truckOf(o) === 'contractor');
+            return (
+              <div key={d} className="wt-col">
+                <div className="wt-head">
+                  <div className="wt-head-top">
+                    <b>יום {DAY_SHORT_LABELS[d]}</b>
+                    {split ? (
+                      theirs.length === 0 && (
+                        <button type="button" className="btn btn-xs" onClick={() => props.onRemoveContractor(d)}>
+                          בטל חלוקה
+                        </button>
+                      )
+                    ) : (
+                      os.length > 0 && (
+                        <button
+                          type="button"
+                          className={`btn btn-xs ${st > DAY_STOP_LIMIT ? 'btn-gold' : ''}`}
+                          onClick={() => props.onAddContractor(d)}
+                        >
+                          🚛 + קבלן
+                        </button>
+                      )
+                    )}
+                  </div>
+                  <small className={!split && st > DAY_STOP_MAX ? 'over' : !split && st > DAY_STOP_LIMIT ? 'warn' : ''}>
+                    {os.length} סניפים • {palletsOf(os)} משטחים
+                    {!split && st > DAY_STOP_LIMIT ? ` • ${st} עצירות, הרבה למשאית אחת` : ''}
+                  </small>
+                </div>
+                {os.length === 0 && <div className="wt-empty">אין</div>}
+                {split ? (
+                  <>
+                    {group('🚚 המשאית שלנו', 'wt-mine', mine)}
+                    {group('🚛 משאית הקבלן', 'wt-theirs', theirs)}
+                  </>
+                ) : (
+                  os.map((o) => card(o, false, false))
+                )}
+              </div>
+            );
+          })}
+          <div className="wt-col wt-cheetah">
+            <div className="wt-head">
+              <div className="wt-head-top">
+                <b>📦 יוצא עם צ'יטה</b>
+              </div>
+              <small>
+                {cheetahOrders.length} סניפים • {cheetahOrders.reduce((s, o) => s + (o.cartons || 1), 0)} קרטונים
+              </small>
+            </div>
+            {cheetahOrders.length === 0 && <div className="wt-empty">אין</div>}
+            {sortStops(cheetahOrders).map((o) => card(o, true, false))}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

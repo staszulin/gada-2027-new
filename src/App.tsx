@@ -627,6 +627,18 @@ function buildWazeLinkForBranch(b: Branch): string {
   return `https://waze.com/ul?q=${encodeURIComponent(getBranchQuery(b))}&navigate=yes`;
 }
 
+// Open WhatsApp with a ready message. On a phone go straight to the WhatsApp app (a long Hebrew
+// message is too long for the wa.me web page); on a computer use WhatsApp Web.
+function openWhatsApp(text: string) {
+  if (!text) return;
+  const t = encodeURIComponent(text);
+  if (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) {
+    window.location.href = `whatsapp://send?text=${t}`;
+  } else {
+    window.open(`https://web.whatsapp.com/send?text=${t}`, '_blank', 'noopener');
+  }
+}
+
 function buildGoogleMapsLinkForBranch(b: Branch): string {
   return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(getBranchQuery(b))}&travelmode=driving`;
 }
@@ -1953,7 +1965,7 @@ function MainApp() {
     }
     if (ord.cheetah) setOrderCheetah(orderId, false);
     setOrderTruck(orderId, way);
-    if (way === 'contractor') addContractorTruck(ord.day);
+    if (way === 'contractor') setContractorDaysSet((prev) => (prev.includes(ord.day) ? prev : [...prev, ord.day]));
   }
 
   function setOrderCartons(orderId: string, cartons: number) {
@@ -2726,7 +2738,8 @@ function MainApp() {
         smartRoute.savedKm > 0 ? ` • חוסך ~${smartRoute.savedKm} ק״מ` : ''
       } • ${roadNote}`
     : '';
-  const mapsRouteLink = buildFullGoogleMapsRoute(smartRoute.ordered);
+  // Waze takes one destination: the first stop of the route not yet delivered
+  const nextNavStop = smartRoute.ordered.find((b) => !b.delivered) || null;
 
   // ---- delivery run: warehouse load order, driver marks, report ----
   const runStops = useMemo(() => {
@@ -3478,9 +3491,12 @@ function MainApp() {
                 zoneOf={zoneOfOrder}
                 onOpen={setEditingOrderId}
                 contractorOn={contractorOn}
-                onAddContractor={addContractorTruck}
-                onRemoveContractor={removeContractorTruck}
-                onMoveTruck={setOrderTruck}
+                onAddContractor={(d) => setContractorDaysSet((prev) => (prev.includes(d) ? prev : [...prev, d]))}
+                onRemoveContractor={(d) => {
+                  if (dayOrders.some((o) => o.day === d && truckOf(o) === 'contractor')) return;
+                  setContractorDaysSet((prev) => prev.filter((x) => x !== d));
+                  if (selectedDay === d) setSelectedTruck('main');
+                }}
               />
             )}
 
@@ -4024,14 +4040,9 @@ function MainApp() {
                       onChange={(e) => setMerchDraft(e.target.value)}
                     />
                     <div className="merch-actions">
-                      <a
-                        className="btn btn-done"
-                        href={`https://wa.me/?text=${encodeURIComponent(merchDraft)}`}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        📲 פתח בוואטסאפ
-                      </a>
+                      <button type="button" className="btn btn-done" onClick={() => openWhatsApp(merchDraft)}>
+                        📲 שלח בוואטסאפ
+                      </button>
                       <button type="button" className="btn" onClick={() => setMerchDraft(merchMessage)}>
                         ↺ נוסח מקורי
                       </button>
@@ -4220,8 +4231,12 @@ function MainApp() {
                   <b>{routeTotals.durationText}</b>
                   <small>📦 {totalPalletsInRoute} משטחים</small>
                 </div>
-                <a className="btn btn-gold" href={mapsRouteLink} target="_blank" rel="noreferrer">🗺️ נווט</a>
-                <button type="button" className="btn btn-done" onClick={copyRouteToWhatsApp}>📋 וואטסאפ</button>
+                {nextNavStop && (
+                  <a className="btn btn-gold" href={buildWazeLinkForBranch(nextNavStop)} target="_blank" rel="noreferrer">
+                    🧭 Waze
+                  </a>
+                )}
+                <button type="button" className="btn btn-done" onClick={() => openWhatsApp(whatsAppRouteText)}>📲 וואטסאפ</button>
               </div>
             )}
             <details className="route-settings">
@@ -4346,14 +4361,9 @@ function MainApp() {
                     <button type="button" className="btn btn-done" onClick={copyRouteToWhatsApp}>
                       📋 העתק קו לוואטסאפ
                     </button>
-                    <a
-                      className="btn"
-                      href={`https://wa.me/?text=${encodeURIComponent(whatsAppRouteText)}`}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
+                    <button type="button" className="btn" onClick={() => openWhatsApp(whatsAppRouteText)}>
                       📲 שלח ישירות לוואטסאפ
-                    </a>
+                    </button>
                   </>
                 )}
               </div>
@@ -4919,8 +4929,20 @@ function cdFromCloud(raw: unknown): string {
   return cdKey(DAYS_LIST.filter((d) => r[d]));
 }
 
-// The whole week at a glance: one column per day and one for what goes out with Cheetah,
-// each stop with its branch details and address.
+// "זול סטוק בית שאן" -> "ז״ס בית שאן": a narrow phone column fits the branch, not the chain
+function shortStopName(name: string, chain?: string): string {
+  const c = (chain || '').trim();
+  if (!c || !name.startsWith(c)) return name;
+  const rest = name.slice(c.length).replace(/^[\s\-–]+/, '').trim();
+  if (!rest) return name;
+  const words = c.split(/\s+/);
+  const abbr = words.length > 1 ? `${words.map((w) => w[0]).join('').slice(0, -1)}״${words[words.length - 1][0]}` : c;
+  return `${abbr} ${rest}`;
+}
+
+// The whole week at a glance, like a school timetable: a column per day plus one for Cheetah,
+// every column on one screen. A stop shows its name and pallets (on a wide screen also city and
+// address); tapping it opens the order editor.
 function WeekTable(props: {
   dayOrders: WeeklyOrder[];
   cheetahOrders: WeeklyOrder[];
@@ -4930,154 +4952,109 @@ function WeekTable(props: {
   contractorOn: (d: DayCode) => boolean;
   onAddContractor: (d: DayCode) => void;
   onRemoveContractor: (d: DayCode) => void;
-  onMoveTruck: (id: string, t: TruckId) => void;
 }) {
   const { dayOrders, cheetahOrders, branchById, zoneOf } = props;
   const zoneRank = (o: WeeklyOrder) => ZONES.findIndex((z) => z.id === zoneOf(o));
   const sortStops = (os: WeeklyOrder[]) =>
-    os.slice().sort((a, b) => zoneRank(a) - zoneRank(b) || a.city.localeCompare(b.city, 'he') || a.branchName.localeCompare(b.branchName, 'he'));
-  // stops still to drive to: one per branch, delivered ones left out
+    os
+      .slice()
+      .sort(
+        (a, b) =>
+          (truckOf(a) === 'contractor' ? 1 : 0) - (truckOf(b) === 'contractor' ? 1 : 0) ||
+          zoneRank(a) - zoneRank(b) ||
+          a.city.localeCompare(b.city, 'he') ||
+          a.branchName.localeCompare(b.branchName, 'he')
+      );
   const stopsOf = (os: WeeklyOrder[]) => new Set(os.filter((o) => !o.delivered && !o.status).map((o) => o.branchId)).size;
   const palletsOf = (os: WeeklyOrder[]) => os.reduce((s, o) => s + o.pallets, 0);
 
-  const card = (o: WeeklyOrder, cheetah: boolean, split: boolean) => {
+  const cols = [
+    ...DAYS_LIST.map((d) => ({ key: d as string, day: d as DayCode | null, orders: sortStops(dayOrders.filter((o) => o.day === d)) })),
+    { key: 'cheetah', day: null as DayCode | null, orders: sortStops(cheetahOrders) },
+  ];
+  const rows = Math.max(1, ...cols.map((c) => c.orders.length));
+
+  const cell = (o: WeeklyOrder | undefined, cheetah: boolean, k: string) => {
+    if (!o) return <td key={k} className="tt-empty" />;
     const b = branchById.get(o.branchId);
+    const contractor = !cheetah && truckOf(o) === 'contractor';
     const isMerch = o.merch ?? Boolean(b?.needsMerchandiser);
     const isEarly = o.early ?? Boolean(b?.earlyDropoff);
-    const onContractor = truckOf(o) === 'contractor';
     return (
-      <div
-        key={o.id}
-        role="button"
-        tabIndex={0}
-        className={`wt-stop ${o.delivered || o.status === 'done' ? 'done' : ''}`}
-        onClick={() => props.onOpen(o.id)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            props.onOpen(o.id);
-          }
-        }}
-        aria-label={`ערוך ${o.branchName}`}
-      >
-        <div className="wt-title">
-          <b>{o.branchName}</b>
-          <span className="pallet-pill">{cheetah ? `${o.cartons || 1} קר׳` : `${o.pallets} מש׳`}</span>
-        </div>
-        <div className="wt-line">
-          {b?.chain && <span>{b.chain}</span>}
-          <span>{o.city}</span>
-          {!cheetah && <span>{ZONES.find((z) => z.id === zoneOf(o))?.label}</span>}
-        </div>
-        <div className="wt-addr">{b?.address?.trim() ? `📍 ${b.address}` : '📍 אין כתובת'}</div>
-        {(b?.opening || isMerch || isEarly || b?.requiresEuroPallet || o.hasReturns) && (
-          <div className="wt-tags">
-            {b?.opening && <span>🕗 {b.opening}</span>}
-            {isEarly && <span>🌅 מוקדם</span>}
-            {isMerch && <span>👷 סדרן</span>}
-            {b?.requiresEuroPallet && <span className="bad">🚨 יורו</span>}
-            {o.hasReturns && <span>🔄 החזרות</span>}
-          </div>
-        )}
-        {o.orderNote && <div className="wt-note">📝 {o.orderNote}</div>}
-        <div className="wt-foot">
-          <span className="wt-edit">✏️ לחץ לעריכה</span>
-          {split && (
-            <button
-              type="button"
-              className="btn btn-xs wt-move"
-              onClick={(e) => {
-                e.stopPropagation();
-                props.onMoveTruck(o.id, onContractor ? 'main' : 'contractor');
-              }}
-            >
-              {onContractor ? '⇄ למשאית שלנו' : '⇄ לקבלן'}
-            </button>
-          )}
-        </div>
-      </div>
-    );
-  };
-
-  const group = (title: string, cls: string, os: WeeklyOrder[]) => {
-    const st = stopsOf(os);
-    return (
-      <div className={`wt-group ${cls}`}>
-        <div className="wt-group-head">
-          <b>{title}</b>
-          <small className={st > DAY_STOP_MAX ? 'over' : st > DAY_STOP_LIMIT ? 'warn' : ''}>
-            {st}/{DAY_STOP_LIMIT} עצירות • {palletsOf(os)} מש׳
-          </small>
-        </div>
-        {os.length === 0 && <div className="wt-empty">אין עדיין. העבר לכאן סניפים בכפתור ⇄</div>}
-        {os.map((o) => card(o, false, true))}
-      </div>
+      <td key={o.id} className={`${contractor ? 'tt-c' : ''} ${cheetah ? 'tt-ch' : ''} ${o.delivered || o.status === 'done' ? 'tt-done' : ''}`}>
+        <button type="button" className="tt-stop" onClick={() => props.onOpen(o.id)} aria-label={`ערוך ${o.branchName}`}>
+          <span className="tt-name tt-full">{o.branchName}</span>
+          <span className="tt-name tt-short">{shortStopName(o.branchName, b?.chain)}</span>
+          <span className="tt-meta">
+            <b>{cheetah ? `${o.cartons || 1} קר׳` : `${o.pallets} מש׳`}</b>
+            {contractor && <i title="משאית קבלן">🚛</i>}
+            {b?.requiresEuroPallet && <i title="משטח יורו">🚨</i>}
+            {isMerch && <i title="סדרן">👷</i>}
+            {isEarly && <i title="מוקדם">🌅</i>}
+            {o.hasReturns && <i title="החזרות">🔄</i>}
+          </span>
+          <span className="tt-wide">{b?.address?.trim() ? b.address : o.city}</span>
+        </button>
+      </td>
     );
   };
 
   return (
-    <div className="card week-table-card">
-      <div className="week-table-scroll">
-        <div className="week-table">
-          {DAYS_LIST.map((d) => {
-            const os = sortStops(dayOrders.filter((o) => o.day === d));
-            const split = props.contractorOn(d);
-            const st = stopsOf(os);
-            const mine = os.filter((o) => truckOf(o) === 'main');
-            const theirs = os.filter((o) => truckOf(o) === 'contractor');
-            return (
-              <div key={d} className="wt-col">
-                <div className="wt-head">
-                  <div className="wt-head-top">
-                    <b>יום {DAY_SHORT_LABELS[d]}</b>
-                    {split ? (
-                      theirs.length === 0 && (
-                        <button type="button" className="btn btn-xs" onClick={() => props.onRemoveContractor(d)}>
-                          בטל חלוקה
-                        </button>
-                      )
-                    ) : (
-                      os.length > 0 && (
-                        <button
-                          type="button"
-                          className={`btn btn-xs ${st > DAY_STOP_LIMIT ? 'btn-gold' : ''}`}
-                          onClick={() => props.onAddContractor(d)}
-                        >
-                          🚛 + קבלן
-                        </button>
-                      )
-                    )}
-                  </div>
-                  <small className={!split && st > DAY_STOP_MAX ? 'over' : !split && st > DAY_STOP_LIMIT ? 'warn' : ''}>
-                    {os.length} סניפים • {palletsOf(os)} משטחים
-                    {!split && st > DAY_STOP_LIMIT ? ` • ${st} עצירות, הרבה למשאית אחת` : ''}
+    <div className="card tt-card">
+      <table className="tt">
+        <thead>
+          <tr>
+            {cols.map((c) => {
+              if (!c.day) {
+                return (
+                  <th key={c.key} className="tt-ch">
+                    <b>📦 צ'יטה</b>
+                    <small>{c.orders.length} • {c.orders.reduce((s, o) => s + (o.cartons || 1), 0)} קר׳</small>
+                  </th>
+                );
+              }
+              const d = c.day;
+              const split = props.contractorOn(d);
+              const mine = c.orders.filter((o) => truckOf(o) === 'main');
+              const theirs = c.orders.filter((o) => truckOf(o) === 'contractor');
+              const st = stopsOf(mine);
+              return (
+                <th key={c.key}>
+                  <b>{DAY_SHORT_LABELS[d]}</b>
+                  <small className={st > DAY_STOP_MAX ? 'over' : st > DAY_STOP_LIMIT ? 'warn' : ''}>
+                    {split ? `🚚${st} 🚛${stopsOf(theirs)}` : `${st} • ${palletsOf(c.orders)} מש׳`}
                   </small>
-                </div>
-                {os.length === 0 && <div className="wt-empty">אין</div>}
-                {split ? (
-                  <>
-                    {group('🚚 המשאית שלנו', 'wt-mine', mine)}
-                    {group('🚛 משאית הקבלן', 'wt-theirs', theirs)}
-                  </>
-                ) : (
-                  os.map((o) => card(o, false, false))
-                )}
-              </div>
-            );
-          })}
-          <div className="wt-col wt-cheetah">
-            <div className="wt-head">
-              <div className="wt-head-top">
-                <b>📦 יוצא עם צ'יטה</b>
-              </div>
-              <small>
-                {cheetahOrders.length} סניפים • {cheetahOrders.reduce((s, o) => s + (o.cartons || 1), 0)} קרטונים
-              </small>
-            </div>
-            {cheetahOrders.length === 0 && <div className="wt-empty">אין</div>}
-            {sortStops(cheetahOrders).map((o) => card(o, true, false))}
-          </div>
-        </div>
+                  {split ? (
+                    theirs.length === 0 && (
+                      <button type="button" className="tt-add" onClick={() => props.onRemoveContractor(d)} title="בטל משאית קבלן">
+                        ✕ 🚛
+                      </button>
+                    )
+                  ) : (
+                    c.orders.length > 0 && (
+                      <button
+                        type="button"
+                        className={`tt-add ${st > DAY_STOP_LIMIT ? 'hot' : ''}`}
+                        onClick={() => props.onAddContractor(d)}
+                        title="הוסף משאית קבלן"
+                      >
+                        + 🚛
+                      </button>
+                    )
+                  )}
+                </th>
+              );
+            })}
+          </tr>
+        </thead>
+        <tbody>
+          {Array.from({ length: rows }, (_, i) => (
+            <tr key={i}>{cols.map((c) => cell(c.orders[i], !c.day, `${c.key}-${i}`))}</tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="tt-legend">
+        לחיצה על סניף פותחת עריכה (יום, משאית, כמות, צ'יטה) • <span className="tt-lg-c">סגול = משאית קבלן</span> • <span className="tt-lg-ch">כתום = צ'יטה</span>
       </div>
     </div>
   );

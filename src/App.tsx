@@ -1584,7 +1584,8 @@ function MainApp() {
     const res = await fetch(`${FB_URL}/${code}__backups/${key}.json`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ at: new Date().toISOString(), branches: bs, weeklyOrders: os }),
+      // ts is the server's clock: the database rules let a backup be deleted only once it is 14 days old
+      body: JSON.stringify({ at: new Date().toISOString(), ts: { '.sv': 'timestamp' }, branches: bs, weeklyOrders: os }),
     });
     if (!res.ok) throw new Error('backup ' + res.status);
   }

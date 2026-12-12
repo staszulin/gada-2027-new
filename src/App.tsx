@@ -218,11 +218,18 @@ function toValidDay(val: unknown): DayCode {
   return 'א';
 }
 
+// branches saved before the fix kept only the first word of the chain ("מקס" for "מקס סטוק")
+function fixSavedChain(chain: string, name: string): string {
+  const c = chain.trim().replace(/\s+/g, ' ');
+  if (c && KNOWN_CHAINS.includes(c)) return c;
+  return matchKnownChain(c) || matchKnownChain(name) || c || 'כללי';
+}
+
 function normalizeBranch(raw: Record<string, unknown>, idx: number): Branch {
   const day = toValidDay(raw.day);
   return {
     id: String(raw.id || `b-init-${idx}`),
-    chain: String(raw.chain || 'כללי'),
+    chain: fixSavedChain(String(raw.chain || ''), String(raw.name || '')),
     name: String(raw.name || `סניף ${idx + 1}`),
     city: String(raw.city || ''),
     address: String(raw.address || ''),
@@ -249,6 +256,36 @@ function normalizeBranch(raw: Record<string, unknown>, idx: number): Branch {
     stopMinutes: Number(raw.stopMinutes) > 0 ? Number(raw.stopMinutes) : 15,
     arriveFrom: /^\d{1,2}:\d{2}$/.test(String(raw.arriveFrom || '')) ? String(raw.arriveFrom) : '',
   };
+}
+
+// The chains in the built-in list ("מקס סטוק", "רמי לוי סטוק"...). A new branch gets one of these as its
+// chain when its name or the typed chain starts with it, so the chain buttons never split one chain in two
+// (for example a new "מקס סטוק אשדוד" used to land under a new chain "מקס").
+const KNOWN_CHAINS: string[] = Array.from(
+  new Set((Array.isArray(branchesData) ? branchesData : []).map((x) => String((x as { chain?: unknown }).chain || '').trim()))
+)
+  .filter(Boolean)
+  .sort((a, b) => b.length - a.length);
+
+function compactHe(t: string): string {
+  return (t || '').replace(/[\s\-־'"׳״`]/g, '');
+}
+
+function matchKnownChain(text: string, extra: string[] = []): string | null {
+  const t = (text || '').trim().replace(/\s+/g, ' ');
+  if (!t) return null;
+  const all = Array.from(new Set([...KNOWN_CHAINS, ...extra.map((c) => c.trim()).filter(Boolean)])).sort(
+    (a, b) => b.length - a.length
+  );
+  const exact = all.find((c) => t === c || t.startsWith(c + ' '));
+  if (exact) return exact;
+  const ct = compactHe(t);
+  return all.find((c) => compactHe(c).length >= 3 && ct.startsWith(compactHe(c))) || null;
+}
+
+// chain for a branch: a known chain when the typed chain or the branch name starts with one
+function resolveChain(typed: string, name: string, extra: string[] = []): string {
+  return matchKnownChain(typed, extra) || matchKnownChain(name, extra) || (typed || '').trim().replace(/\s+/g, ' ') || 'כללי';
 }
 
 function loadInitialBranches(): Branch[] {
@@ -1717,7 +1754,7 @@ function MainApp() {
       } else {
         const created: Branch = {
           id: `b-wa-${Date.now()}-${index}`,
-          chain: item.branchName.split(' ')[0] || 'כללי',
+          chain: matchKnownChain(item.branchName) || item.branchName.split(' ')[0] || 'כללי',
           name: item.branchName,
           city: item.city,
           address: '',
@@ -1909,7 +1946,7 @@ function MainApp() {
       assignedTruck = slot.truck;
       const newBranch: Branch = {
         id: newId,
-        chain: rawChain.split(' ')[0] || 'כללי',
+        chain: resolveChain(rawChain, rawChain, orderChains),
         name: `${rawChain} ${rawCity}`,
         city: rawCity,
         address: '',
@@ -2273,6 +2310,9 @@ function MainApp() {
     if (!editingBranch) return;
     const normalized: Branch = {
       ...editingBranch,
+      name: editingBranch.name.trim(),
+      city: editingBranch.city.trim(),
+      chain: resolveChain(editingBranch.chain, editingBranch.name, orderChains),
       dayLabel: DAY_SHORT_LABELS[editingBranch.day] || editingBranch.dayLabel,
       verified: true,
     };
@@ -2328,7 +2368,7 @@ function MainApp() {
     setIsAddingNew(true);
     setEditingBranch({
       id: `b-custom-${Date.now()}`,
-      chain: 'זול סטוק',
+      chain: '',
       name: '',
       city: '',
       address: '',
@@ -2832,10 +2872,10 @@ function MainApp() {
   return (
     <div dir="rtl">
       <header>
-        <img src="/icons/icon-192.png" alt="Gada" onError={(e) => (e.currentTarget.style.display = 'none')} />
+        <img src="/icons/icon-192.png" alt="גדא לוגיסטיקה" onError={(e) => (e.currentTarget.style.display = 'none')} />
         <div style={{ flex: 1 }}>
-          <h1>גדא י.קרן בע״מ</h1>
-          <p>סוכן חכם לקווי חלוקה • {nowClock}</p>
+          <h1>גדא לוגיסטיקה</h1>
+          <p>גדא י.קרן בע״מ • {nowClock}</p>
         </div>
         <button type="button" className={`sync-pill sync-${syncStatus}`} onClick={() => setTab('backup')}>
           {syncStatus === 'ok' ? '☁ מסונכרן' : syncStatus === 'connecting' ? '☁ מתחבר…' : syncStatus === 'error' ? '☁ שגיאה' : '☁ מקומי'}
@@ -2891,10 +2931,16 @@ function MainApp() {
                 <label>
                   רשת
                   <input
-                    required
+                    list="chain-options"
                     value={editingBranch.chain}
+                    placeholder="בחר רשת קיימת"
                     onChange={(e) => setEditingBranch({ ...editingBranch, chain: e.target.value })}
                   />
+                  <datalist id="chain-options">
+                    {orderChains.map((c) => (
+                      <option key={c} value={c} />
+                    ))}
+                  </datalist>
                 </label>
                 <label>
                   עיר

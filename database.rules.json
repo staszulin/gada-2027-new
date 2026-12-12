@@ -1,0 +1,15 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "gadaRoute": {
+      "$code": {
+        ".read": "$code.length >= 8",
+        ".write": "$code.length >= 8 && !$code.endsWith('__backups') && newData.child('meta').exists()",
+        "$backup": {
+          ".write": "$code.endsWith('__backups') && $code.length >= 17 && (((!data.exists() || data.child('ts').val() > now - 86400000) && newData.child('ts').isNumber() && newData.child('ts').val() <= now) || (!newData.exists() && data.child('ts').val() < now - 1209600000))"
+        }
+      }
+    }
+  }
+}

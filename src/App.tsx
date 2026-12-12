@@ -2969,7 +2969,7 @@ function MainApp() {
   return (
     <div dir="rtl">
       <header>
-        <img src="/icons/icon-192.png" alt="גדא לוגיסטיקה" onError={(e) => (e.currentTarget.style.display = 'none')} />
+        <img src="/icons/gl-icon-192.png" alt="גדא לוגיסטיקה" onError={(e) => (e.currentTarget.style.display = 'none')} />
         <div style={{ flex: 1 }}>
           <h1>גדא לוגיסטיקה</h1>
           <p>גדא י.קרן בע״מ • {nowClock}</p>

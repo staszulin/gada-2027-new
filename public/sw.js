@@ -1,8 +1,8 @@
 // Gada Route service worker: lets the app install and open without a connection.
 // Pages load fresh from the network first; the saved copy is only a fallback.
 // Firebase sync, maps and fonts are never cached here.
-const CACHE = 'gada-route-v2';
-const SHELL = ['/', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png'];
+const CACHE = 'gada-route-v3';
+const SHELL = ['/', '/manifest.webmanifest', '/icons/gl-icon-192.png', '/icons/gl-icon-512.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

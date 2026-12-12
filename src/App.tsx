@@ -4929,15 +4929,37 @@ function cdFromCloud(raw: unknown): string {
   return cdKey(DAYS_LIST.filter((d) => r[d]));
 }
 
-// "זול סטוק בית שאן" -> "ז״ס בית שאן": a narrow phone column fits the branch, not the chain
-function shortStopName(name: string, chain?: string): string {
+// Short names for the phone timetable: "מקס סטוק צפת" -> "מקס צפת", "דן דיל פתח תקווה" -> "דן דיל פ״ת".
+// The word סטוק adds nothing (most chains have it); long city names get the short form people use.
+const CITY_SHORT: Record<string, string> = {
+  'פתח תקווה': 'פ״ת', 'ראשון לציון': 'ראשל״צ', 'תל אביב': 'ת״א', 'תל אביב-יפו': 'ת״א', 'באר שבע': 'ב״ש',
+  'קרית שמונה': 'ק״ש', 'קריית שמונה': 'ק״ש', 'קרית גת': 'ק״ג', 'קריית גת': 'ק״ג',
+  'מודיעין-מכבים-רעות': 'מודיעין', 'נוף הגליל (נצרת עילית)': 'נוף הגליל', 'פרדס חנה-כרכור': 'פרדס חנה',
+  'יהוד-מונוסון': 'יהוד', 'מעלות-תרשיחא': 'מעלות',
+};
+
+function shortChain(chain: string): string {
+  const c = chain.trim();
+  if (c === 'הסטוק') return c;
+  return c.replace(/\s*סטוק$/, '').trim() || c;
+}
+
+function shortStopName(name: string, chain: string | undefined, city: string, withPlace: boolean): string {
   const c = (chain || '').trim();
-  if (!c || !name.startsWith(c)) return name;
-  const rest = name.slice(c.length).replace(/^[\s\-–]+/, '').trim();
-  if (!rest) return name;
-  const words = c.split(/\s+/);
-  const abbr = words.length > 1 ? `${words.map((w) => w[0]).join('').slice(0, -1)}״${words[words.length - 1][0]}` : c;
-  return `${abbr} ${rest}`;
+  if (!c) return name;
+  const town = (city || '').trim();
+  let label = `${shortChain(c)} ${CITY_SHORT[town] || town}`.trim();
+  if (withPlace) {
+    // two branches of the chain in one city: add the first word that tells them apart
+    const rest = name
+      .replace(c, '')
+      .replace(town, '')
+      .replace(/[-–,()]/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w && w !== 'סניף' && w !== 'קניון' && !town.includes(w))[0];
+    if (rest) label += ` ${rest}`;
+  }
+  return label;
 }
 
 // The whole week at a glance, like a school timetable: a column per day plus one for Cheetah,
@@ -4973,6 +4995,15 @@ function WeekTable(props: {
     { key: 'cheetah', day: null as DayCode | null, orders: sortStops(cheetahOrders) },
   ];
   const rows = Math.max(1, ...cols.map((c) => c.orders.length));
+  // chain + city pairs with more than one branch this week, so their short names add a place
+  const dupKeys = (() => {
+    const seen = new Map<string, Set<string>>();
+    [...dayOrders, ...cheetahOrders].forEach((o) => {
+      const k = `${branchById.get(o.branchId)?.chain}|${o.city}`;
+      (seen.get(k) || seen.set(k, new Set()).get(k)!).add(o.branchId);
+    });
+    return new Set([...seen].filter(([, ids]) => ids.size > 1).map(([k]) => k));
+  })();
 
   const cell = (o: WeeklyOrder | undefined, cheetah: boolean, k: string) => {
     if (!o) return <td key={k} className="tt-empty" />;
@@ -4984,7 +5015,7 @@ function WeekTable(props: {
       <td key={o.id} className={`${contractor ? 'tt-c' : ''} ${cheetah ? 'tt-ch' : ''} ${o.delivered || o.status === 'done' ? 'tt-done' : ''}`}>
         <button type="button" className="tt-stop" onClick={() => props.onOpen(o.id)} aria-label={`ערוך ${o.branchName}`}>
           <span className="tt-name tt-full">{o.branchName}</span>
-          <span className="tt-name tt-short">{shortStopName(o.branchName, b?.chain)}</span>
+          <span className="tt-name tt-short">{shortStopName(o.branchName, b?.chain, o.city, dupKeys.has(`${b?.chain}|${o.city}`))}</span>
           <span className="tt-meta">
             <b>{cheetah ? `${o.cartons || 1} קר׳` : `${o.pallets} מש׳`}</b>
             {contractor && <i title="משאית קבלן">🚛</i>}

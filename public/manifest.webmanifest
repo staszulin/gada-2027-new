@@ -1,6 +1,6 @@
 {
-  "name": "גדה רוט — קווי חלוקה",
-  "short_name": "גדה רוט",
+  "name": "גדא לוגיסטיקה — קווי חלוקה",
+  "short_name": "גדא לוגיסטיקה",
   "description": "גדא י.קרן בע״מ: לוח הזמנות שבועי, מסלול יומי, העמסה, נהג ודוח חלוקה",
   "lang": "he",
   "dir": "rtl",
@@ -9,7 +9,7 @@
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#0d1015",
+  "background_color": "#0b0b0e",
   "theme_color": "#0d1015",
   "icons": [
     { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },

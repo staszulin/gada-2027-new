@@ -2713,7 +2713,7 @@ function MainApp() {
     const at = nowHHMM();
     setWeeklyOrders((prev) =>
       prev.map((o) =>
-        o.branchId === branchId && o.day === selectedDay
+        o.branchId === branchId && o.day === selectedDay && truckOf(o) === selectedTruck && !o.cheetah && !o.jerHold
           ? {
               ...o,
               status: status || undefined,
@@ -2730,7 +2730,7 @@ function MainApp() {
 
   function toggleLoaded(branchId: string, value: boolean) {
     setWeeklyOrders((prev) =>
-      prev.map((o) => (o.branchId === branchId && o.day === selectedDay ? { ...o, loaded: value || undefined } : o))
+      prev.map((o) => (o.branchId === branchId && o.day === selectedDay && truckOf(o) === selectedTruck && !o.cheetah && !o.jerHold && !o.status && !o.delivered ? { ...o, loaded: value || undefined } : o))
     );
   }
 
@@ -2795,7 +2795,7 @@ function MainApp() {
       setWeeklyOrders((prev) =>
         prev.map((o) =>
           o.branchId === normalized.id
-            ? { ...o, branchName: normalized.name, city: normalized.city, day: dayChanged ? normalized.day : o.day }
+            ? { ...o, branchName: normalized.name, city: normalized.city, day: dayChanged && !o.loaded && !o.delivered && !o.status && !o.cheetah ? normalized.day : o.day }
             : o
         )
       );

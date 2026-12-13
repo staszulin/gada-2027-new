@@ -1447,6 +1447,7 @@ function MainApp() {
     }
   });
   const [syncInput, setSyncInput] = useState<string>('');
+  const [showSyncCode, setShowSyncCode] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('off');
   const [syncMsg, setSyncMsg] = useState<string>('');
   const [lastSyncOkAt, setLastSyncOkAt] = useState<number | null>(null);
@@ -2029,6 +2030,7 @@ function MainApp() {
     lastBv.current = undefined;
     setCloudBackups(null);
     setSyncCode('');
+    setShowSyncCode(false);
     setSyncMsg('נותק. הנתונים נשארים במכשיר הזה בלבד.');
   }
 
@@ -5210,7 +5212,9 @@ function MainApp() {
             {syncCode ? (
               <>
                 <div className="sync-code">
-                  קוד סנכרון: <b dir="ltr">••••{syncCode.slice(-4)}</b>
+                  קוד סנכרון: <b dir="ltr">{showSyncCode ? syncCode : `••••${syncCode.slice(-4)}`}</b>
+                  <button type="button" className="btn btn-sm" aria-pressed={showSyncCode} onClick={()=>setShowSyncCode(v=>!v)}>{showSyncCode ? "הסתר" : "הצג"}</button>
+                  <button type="button" className="btn btn-sm" onClick={async()=>{try{await navigator.clipboard.writeText(syncCode);setSyncMsg("הקוד הועתק. שתף רק עם עובד מורשה.");}catch{setSyncMsg("לא ניתן להעתיק. אפשר להציג ולהעתיק ידנית.");}}}>העתק קוד</button>
                 </div>
                 <div className="sync-state">
                   מצב: {syncStatus === 'ok' ? '🟢 מסונכרן' : syncStatus === 'connecting' ? '🟡 מתחבר' : '🔴 שגיאה'}
@@ -5236,7 +5240,7 @@ function MainApp() {
               <>
                 <input
                   dir="ltr"
-                  type="password"
+                  type={showSyncCode ? "text" : "password"}
                   autoComplete="off"
                   spellCheck={false}
                   value={syncInput}
@@ -5245,7 +5249,7 @@ function MainApp() {
                 />
                 <div className="stop-actions">
                   <button type="button" className="btn btn-gold" onClick={() => connectSync(syncInput)}>התחבר</button>
-                  <button type="button" className="btn" onClick={() => setSyncInput(makeSyncCode())}>צור קוד חדש</button>
+                  <button type="button" className="btn" onClick={() => {setSyncInput(makeSyncCode());setShowSyncCode(true);}}>צור קוד חדש</button>
                 </div>
                 <small>
                   בהתחברות לקוד שכבר קיים, הנתונים מהענן נטענים למכשיר הזה, והזמנות שהיו רק במכשיר הזה

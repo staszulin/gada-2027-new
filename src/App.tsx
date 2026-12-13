@@ -714,13 +714,15 @@ function buildWazeLinkForBranch(b: Branch): string {
 function openWaze(e: React.MouseEvent, b: Branch) {
   if (!/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) return; // computer: normal link
   e.preventDefault();
-  const q = encodeURIComponent(getBranchQuery(b));
+  // the supplier entrance GPS, when saved, goes as exact coordinates (same as the web link)
+  const gps = supplierCoordinates(b.supplierGps);
+  const target = gps ? `ll=${encodeURIComponent(gps)}` : `q=${encodeURIComponent(getBranchQuery(b))}`;
   let left = false;
   const onHide = () => {
     if (document.visibilityState === 'hidden') left = true;
   };
   document.addEventListener('visibilitychange', onHide);
-  window.location.href = `waze://?q=${q}&navigate=yes`;
+  window.location.href = `waze://?${target}&navigate=yes`;
   window.setTimeout(() => {
     document.removeEventListener('visibilitychange', onHide);
     if (!left && document.visibilityState === 'visible') window.location.href = buildWazeLinkForBranch(b);

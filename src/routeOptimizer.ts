@@ -3,8 +3,8 @@
 //   1. a stop pinned first goes first, a stop pinned last goes last
 //   2. the Jerusalem stops keep their fixed order (in from the east before Route 1 opens)
 //   3. stops approved for early drop-off come before all other stops
-// For a normal day (up to 12 free stops) the answer is exact: every possible order is
-// considered (dynamic programming over subsets, the Held-Karp method), not a rule of thumb.
+// For up to eight movable stops, enumerate all permitted orders including waiting at the pinned last stop.
+// For nine to twelve, use subset dynamic programming as an approximation.
 // Bigger lists ("all branches of the day") use a fast heuristic with local improvements.
 // A store that is not approved for early drop-off is unloaded only once it opens, so the truck
 // waits there. The cost of an order is the kilometres plus the minutes the truck stands waiting
@@ -43,6 +43,7 @@ export type OptResult<T> = {
 };
 
 const EXACT_LIMIT = 12;
+const ENUMERATION_LIMIT = 8;
 const WAIT_KM_PER_MIN = 1; // a minute standing still costs like a kilometre driven
 
 function toMins(hhmm: string | undefined, fallback: number): number {
@@ -126,7 +127,22 @@ export function optimizeRoute<T extends OptStop>(input: OptInput<T>): OptResult<
   let middle: T[];
   let exact = true;
   if (n === 0) middle = [];
-  else if (n <= EXACT_LIMIT) middle = solveExact(nodes, early.length, at, endCity, clock0, leg);
+  else if (n <= ENUMERATION_LIMIT) {
+    // Exhaustive search preserves timing alternatives that subset DP would discard.
+    let best: T[] = []; let bestCost = Infinity;
+    const search = (path: T[], remaining: T[], city: string, clock: Clock, km: number) => {
+      if (!remaining.length) {
+        const l = leg(city, endCity);
+        const finish = last ? visit(clock, last, l.min) : clock;
+        const score = cost(km + l.km + (last ? leg(last.city, home).km : 0), finish.wait);
+        if (score < bestCost) { bestCost = score; best = [...path]; }
+        return;
+      }
+      const pool = remaining.some(x => early.includes(x)) ? remaining.filter(x => early.includes(x)) : remaining;
+      for (const x of pool) { const l = leg(city,x.city); search([...path,x],remaining.filter(y=>y!==x),x.city,visit(clock,x,l.min),km+l.km); }
+    };
+    search([],nodes,at,clock0,0); middle = best;
+  } else if (n <= EXACT_LIMIT) { exact = false; middle = solveExact(nodes, early.length, at, endCity, clock0, leg); }
   else {
     exact = false;
     middle = solveHeuristic(nodes, early.length, at, endCity, clock0, leg);

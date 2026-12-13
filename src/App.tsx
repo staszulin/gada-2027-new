@@ -1,6 +1,6 @@
 import React, { Component, Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import branchesData from './branches.json';
-import { evaluate, optimizeRoute, type Leg, type LegFn } from './routeOptimizer';
+import { evaluate, optimizeRoute, readyAt, type Leg, type LegFn } from './routeOptimizer';
 import { useRoadLegs } from './roadLegs';
 import './index.css';
 
@@ -67,6 +67,8 @@ export type WeeklyOrder = {
   // sent with the Cheetah delivery company instead of a truck (usually a few cartons)
   cheetah?: boolean;
   cartons?: number;
+  // key of the pallet photo taken at delivery (the picture itself lives in <code>/ph/<key>)
+  photo?: string;
 };
 
 type ParsedWaLine = {
@@ -689,11 +691,16 @@ function buildSmartRoute(
   // the rules of the line: what is pinned, what keeps a fixed order, what goes first
   let first: Branch | undefined =
     candidates.find((b) => b.id === customStartId) || candidates.find((b) => b.stopPosition === 'first');
+  const customFirst = first;
   let startReason = first ? `בחירה ידנית שלך: ${first.name}` : '';
-  // Jerusalem run: the stops Stas listed keep his order, ahead of everything else
-  const jerRanked = candidates
-    .filter((b) => JER_ROUTE_RANK[b.id] !== undefined && b.id !== first?.id)
-    .sort((a, b) => JER_ROUTE_RANK[a.id] - JER_ROUTE_RANK[b.id]);
+  // Jerusalem run: the stops Stas listed keep his order, ahead of everything else, entering
+  // from the east. When he picks the first stop himself (e.g. Modiin, then up Route 443), that
+  // fixed east entry does not apply: the Jerusalem stops are ordered by the shortest way instead.
+  const jerRanked = first
+    ? []
+    : candidates
+        .filter((b) => JER_ROUTE_RANK[b.id] !== undefined)
+        .sort((a, b) => JER_ROUTE_RANK[a.id] - JER_ROUTE_RANK[b.id]);
   if (!first && jerRanked.length > 0) {
     first = jerRanked.shift()!;
     startReason = `קו ירושלים לפי הסדר הקבוע: נכנסים ממזרח דרך ${first.name}, כי כביש 1 לירושלים סגור למשאית מעל 7 טון בין 5:30 ל-8:30`;
@@ -717,8 +724,11 @@ function buildSmartRoute(
   if (first && last && first.id === last.id) last = undefined;
   const pinned = new Set([first?.id, last?.id, ...jerRanked.map((b) => b.id)]);
   const rest = candidates.filter((b) => !pinned.has(b.id));
-  const early = rest.filter((b) => b.earlyDropoff);
-  const free = rest.filter((b) => !b.earlyDropoff);
+  // early drop-off stops go first, except the Jerusalem stops when he picked the first stop
+  // himself (their early approval must not rebuild the east entry he chose not to take)
+  const forcedFree = (b: Branch) => Boolean(customFirst) && JER_ROUTE_RANK[b.id] !== undefined;
+  const early = rest.filter((b) => b.earlyDropoff && !forcedFree(b));
+  const free = rest.filter((b) => !b.earlyDropoff || forcedFree(b));
 
   const res = optimizeRoute({ home: HOME_CITY, departMins, first, fixed: jerRanked, early, free, last, leg });
   const ordered = res.ordered;
@@ -1021,6 +1031,7 @@ function normalizeOrderRemote(r: Record<string, unknown>, i: number): WeeklyOrde
     jerHold: r.jerHold ? true : undefined,
     cheetah: r.cheetah ? true : undefined,
     cartons: Number(r.cartons) > 0 ? Number(r.cartons) : undefined,
+    photo: /^p\d{8}-[a-z0-9]+$/.test(String(r.photo || '')) ? String(r.photo) : undefined,
   } as WeeklyOrder;
 }
 
@@ -1035,6 +1046,254 @@ function makeSyncCode(): string {
   return out;
 }
 
+
+// ===== pallet photos =====
+// A photo is a small JPEG (data URL). It is kept on the phone (IndexedDB) and, with a sync code,
+// in the cloud under <code>/ph/<key>; the order only stores the key, so the regular sync stays light.
+const PHOTO_PENDING_KEY = 'gada_photo_pending_v1';
+
+function photoDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open('gada-photos', 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('ph');
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function photoLocalGet(key: string): Promise<string | null> {
+  try {
+    const db = await photoDb();
+    return await new Promise((resolve) => {
+      const r = db.transaction('ph').objectStore('ph').get(key);
+      r.onsuccess = () => resolve(typeof r.result === 'string' ? r.result : null);
+      r.onerror = () => resolve(null);
+    });
+  } catch {
+    return null;
+  }
+}
+
+async function photoLocalPut(key: string, data: string | null): Promise<void> {
+  try {
+    const db = await photoDb();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction('ph', 'readwrite');
+      if (data) tx.objectStore('ph').put(data, key);
+      else tx.objectStore('ph').delete(key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch {
+    // no storage: the cloud copy is still there
+  }
+}
+
+function photoPendingList(): string[] {
+  try {
+    const x = JSON.parse(localStorage.getItem(PHOTO_PENDING_KEY) || '[]');
+    return Array.isArray(x) ? x.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
+function photoPendingSet(list: string[]) {
+  try {
+    localStorage.setItem(PHOTO_PENDING_KEY, JSON.stringify([...new Set(list)]));
+  } catch {
+    // ignore
+  }
+}
+
+function newPhotoKey(): string {
+  const d = new Date();
+  const ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+  return `p${ymd}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+// shrink the camera picture: long side 1280px, JPEG, so it uploads fast even with weak signal
+async function compressPhoto(file: File): Promise<string> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('image'));
+      el.src = url;
+    });
+    const max = 1280;
+    const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.round(img.naturalWidth * scale);
+    const h = Math.round(img.naturalHeight * scale);
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('canvas');
+    ctx.drawImage(img, 0, 0, w, h);
+    // date and time stamped on the picture
+    const stamp = new Date().toLocaleString('he-IL', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const fs = Math.max(16, Math.round(w / 32));
+    ctx.font = `bold ${fs}px sans-serif`;
+    const tw = ctx.measureText(stamp).width;
+    ctx.fillStyle = 'rgba(0,0,0,0.55)';
+    ctx.fillRect(w - tw - fs * 1.2, h - fs * 1.9, tw + fs * 0.9, fs * 1.5);
+    ctx.fillStyle = '#f5d77a';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(stamp, w - tw - fs * 0.75, h - fs * 1.15);
+    return canvas.toDataURL('image/jpeg', 0.62);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function photoCloudPut(code: string, key: string, data: string | null): Promise<boolean> {
+  try {
+    const res = await fetch(`${FB_URL}/${code}/ph/${key}.json`, {
+      method: data ? 'PUT' : 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: data ? JSON.stringify(data) : undefined,
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function photoLoad(code: string, key: string): Promise<string | null> {
+  const local = await photoLocalGet(key);
+  if (local) return local;
+  if (!code) return null;
+  try {
+    const res = await fetch(`${FB_URL}/${code}/ph/${key}.json`);
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (typeof data !== 'string' || !data.startsWith('data:image/')) return null;
+    await photoLocalPut(key, data);
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+// photos taken with no signal go up once the phone is back online
+async function photoFlushPending(code: string) {
+  const list = photoPendingList();
+  if (!code || list.length === 0) return;
+  const left: string[] = [];
+  for (const key of list) {
+    const data = await photoLocalGet(key);
+    if (!data) continue;
+    if (!(await photoCloudPut(code, key, data))) left.push(key);
+  }
+  photoPendingSet([...left, ...photoPendingList().filter((k) => !list.includes(k))]);
+}
+
+// once a day: remove cloud photos older than 30 days that no order points to
+async function photoPrune(code: string, inUse: Set<string>) {
+  const today = new Date().toISOString().slice(0, 10);
+  const mark = `gada_photo_prune_${code}`;
+  if (localStorage.getItem(mark) === today) return;
+  const res = await fetch(`${FB_URL}/${code}/ph.json?shallow=true`);
+  if (!res.ok) return;
+  const keys = Object.keys((await res.json()) || {});
+  const limit = new Date(Date.now() - 30 * 86400000);
+  const lim = `p${limit.getFullYear()}${String(limit.getMonth() + 1).padStart(2, '0')}${String(limit.getDate()).padStart(2, '0')}`;
+  const old = keys.filter((k) => !inUse.has(k) && k.slice(0, 9) < lim);
+  if (old.length) {
+    await fetch(`${FB_URL}/${code}/ph.json`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(Object.fromEntries(old.map((k) => [k, null]))),
+    });
+  }
+  localStorage.setItem(mark, today);
+}
+
+function dataUrlToFile(data: string, name: string): File {
+  const [head, b64] = data.split(',');
+  const mime = /data:([^;]+)/.exec(head)?.[1] || 'image/jpeg';
+  const bin = atob(b64);
+  const arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  return new File([arr], name, { type: mime });
+}
+
+// full-screen view of one photo, with share (WhatsApp etc.), retake and delete
+function PhotoViewer(props: {
+  code: string;
+  photoKey: string;
+  title: string;
+  onClose: () => void;
+  onRetake: () => void;
+  onDelete: () => void;
+}) {
+  const [data, setData] = useState<string | null>(null);
+  const [state, setState] = useState<'loading' | 'ok' | 'missing'>('loading');
+  const [msg, setMsg] = useState('');
+  useEffect(() => {
+    let alive = true;
+    setState('loading');
+    photoLoad(props.code, props.photoKey).then((d) => {
+      if (!alive) return;
+      setData(d);
+      setState(d ? 'ok' : 'missing');
+    });
+    return () => {
+      alive = false;
+    };
+  }, [props.code, props.photoKey]);
+
+  const share = async () => {
+    if (!data) return;
+    const file = dataUrlToFile(data, `${props.title.replace(/[\\/:*?"<>|]/g, ' ').trim() || 'משטח'}.jpg`);
+    const nav = navigator as Navigator & { canShare?: (d: { files: File[] }) => boolean };
+    if (nav.share && nav.canShare?.({ files: [file] })) {
+      try {
+        await nav.share({ files: [file], text: `📸 משטח • ${props.title}` });
+      } catch {
+        // closed the share window
+      }
+      return;
+    }
+    const a = document.createElement('a');
+    a.href = data;
+    a.download = file.name;
+    a.click();
+    setMsg('התמונה ירדה למכשיר');
+  };
+
+  return (
+    <div className="ph-view" role="dialog" aria-modal="true" onClick={props.onClose}>
+      <div className="ph-box" onClick={(e) => e.stopPropagation()}>
+        <div className="ph-head">
+          <b>📸 {props.title}</b>
+          <button type="button" className="sheet-x" aria-label="סגור" onClick={props.onClose}>✕</button>
+        </div>
+        <div className="ph-img">
+          {state === 'loading' && <span>טוען תמונה…</span>}
+          {state === 'missing' && <span>התמונה עוד לא הגיעה לטלפון הזה. נסה שוב כשיש קליטה.</span>}
+          {state === 'ok' && data && <img src={data} alt={`משטח ${props.title}`} />}
+        </div>
+        <div className="ph-actions">
+          <button type="button" className="btn btn-gold" disabled={!data} onClick={share}>📤 שתף</button>
+          <button type="button" className="btn" onClick={props.onRetake}>📸 צלם מחדש</button>
+          <button
+            type="button"
+            className="btn btn-danger"
+            onClick={() => {
+              if (window.confirm('למחוק את התמונה?')) props.onDelete();
+            }}
+          >
+            🗑 מחק
+          </button>
+        </div>
+        {msg && <div className="toast-inline">{msg}</div>}
+      </div>
+    </div>
+  );
+}
 
 function MainApp() {
   const [branches, setBranches] = useState<Branch[]>(() => loadInitialBranches());
@@ -1447,7 +1706,14 @@ function MainApp() {
 
   // first connection (and again after a failed start, e.g. the app opened with no signal)
   async function startSync(code: string, isCancelled: () => boolean) {
-    const data = await getJson(code);
+    // read the parts one by one, never the whole node: it also holds the pallet photos
+    const [mB, mO, mCd, mMeta] = await Promise.all([
+      getJson(`${code}/b`),
+      getJson(`${code}/o`),
+      getJson(`${code}/cd`),
+      getJson(`${code}/meta`),
+    ]);
+    const data = mB || mO || mCd || mMeta ? { b: mB, o: mO, cd: mCd, meta: mMeta } : null;
     if (isCancelled()) return;
     const local = stateRef.current;
     const hasCloudData = data && typeof data === 'object' && (data.b || data.o);
@@ -1679,6 +1945,11 @@ function MainApp() {
         }
         if (syncReady.current) {
           dailyCloudBackup(syncCode).catch(() => {});
+          photoFlushPending(syncCode).catch(() => {});
+          photoPrune(
+            syncCode,
+            new Set(stateRef.current.weeklyOrders.map((o) => o.photo || '').filter(Boolean))
+          ).catch(() => {});
         }
       } catch {
         if (!cancelled) {
@@ -2330,6 +2601,83 @@ function MainApp() {
     return y && m && d ? `${d}/${m}` : iso;
   }
 
+  // ===== pallet photo at delivery =====
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const photoTargetRef = useRef<{ orderIds: string[]; title: string } | null>(null);
+  const [photoView, setPhotoView] = useState<{ key: string; orderIds: string[]; title: string } | null>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoToast, setPhotoToast] = useState('');
+
+  function takePhoto(orderIds: string[], title: string) {
+    if (orderIds.length === 0) return;
+    photoTargetRef.current = { orderIds, title };
+    if (photoInputRef.current) {
+      photoInputRef.current.value = '';
+      photoInputRef.current.click();
+    }
+  }
+
+  function showPhotoToast(t: string) {
+    setPhotoToast(t);
+    window.setTimeout(() => setPhotoToast(''), 3000);
+  }
+
+  async function onPhotoPicked(file: File | undefined) {
+    const target = photoTargetRef.current;
+    photoTargetRef.current = null;
+    if (!file || !target) return;
+    setPhotoBusy(true);
+    try {
+      const data = await compressPhoto(file);
+      const key = newPhotoKey();
+      await photoLocalPut(key, data);
+      const oldKeys = new Set(
+        weeklyOrders.filter((o) => target.orderIds.includes(o.id) && o.photo).map((o) => o.photo as string)
+      );
+      setWeeklyOrders((prev) => prev.map((o) => (target.orderIds.includes(o.id) ? { ...o, photo: key } : o)));
+      if (photoView) setPhotoView({ ...photoView, key });
+      let uploaded = false;
+      if (syncCode) {
+        uploaded = await photoCloudPut(syncCode, key, data);
+        if (!uploaded) photoPendingSet([...photoPendingList(), key]);
+      }
+      oldKeys.forEach((k) => {
+        photoLocalPut(k, null);
+        if (syncCode) photoCloudPut(syncCode, k, null);
+      });
+      showPhotoToast(
+        !syncCode ? '📸 התמונה נשמרה בטלפון' : uploaded ? '📸 התמונה נשמרה ועלתה לענן' : '📸 נשמרה בטלפון, תעלה לענן כשתחזור קליטה'
+      );
+    } catch {
+      showPhotoToast('לא הצלחתי לשמור את התמונה, נסה שוב');
+    } finally {
+      setPhotoBusy(false);
+    }
+  }
+
+  function deletePhoto(key: string, orderIds: string[]) {
+    setWeeklyOrders((prev) => prev.map((o) => (orderIds.includes(o.id) && o.photo === key ? { ...o, photo: undefined } : o)));
+    photoLocalPut(key, null);
+    photoPendingSet(photoPendingList().filter((k) => k !== key));
+    if (syncCode) photoCloudPut(syncCode, key, null);
+    setPhotoView(null);
+  }
+
+  // one button for a stop: take a photo, or open the one already taken
+  function photoButton(orders: WeeklyOrder[], title: string, cls = 'btn btn-sm') {
+    const ids = orders.map((o) => o.id);
+    const key = orders.find((o) => o.photo)?.photo;
+    return key ? (
+      <button type="button" className={`${cls} btn-photo has`} onClick={() => setPhotoView({ key, orderIds: ids, title })}>
+        🖼 תמונת משטח
+      </button>
+    ) : (
+      <button type="button" className={`${cls} btn-photo`} disabled={photoBusy} onClick={() => takePhoto(ids, title)}>
+        {photoBusy ? 'שומר…' : '📸 צלם משטח'}
+      </button>
+    );
+  }
+
   function toggleOrderDelivered(orderId: string, branchId: string) {
     const ord = weeklyOrders.find((o) => o.id === orderId);
     if (!ord) return;
@@ -2697,16 +3045,26 @@ function MainApp() {
       const distKm = Math.round(l.km);
       const driveMins = Math.max(8, l.min);
       currentMins += driveMins;
+      // the truck arrives, and unloads once the store can take it (opening / "arrive from")
+      const arriveMins = currentMins;
+      const ready = readyAt(b);
+      if (ready > currentMins) currentMins = ready;
+      const waitMins = currentMins - arriveMins;
       const eta = formatMinutes(currentMins);
-      const openingMins = parseTimeToMinutes(b.opening || '08:00');
-      const arrivesBeforeOpen = currentMins < openingMins;
-      const waitUntil = b.arriveFrom ? parseTimeToMinutes(b.arriveFrom) : 0;
-      if (waitUntil > currentMins) currentMins = waitUntil;
-      const etaShown = b.arriveFrom && waitUntil >= currentMins ? formatMinutes(currentMins) : eta;
+      const arrivesBeforeOpen = waitMins > 0;
       currentMins += b.stopMinutes || 15;
       prevCity = b.city;
       const dayOffset = Math.floor(currentMins / 1440);
-      return { branch: b, distFromPrevKm: distKm, eta: etaShown, arrivesBeforeOpen, dayOffset, leaveMins: currentMins };
+      return {
+        branch: b,
+        distFromPrevKm: distKm,
+        eta,
+        arrive: formatMinutes(arriveMins),
+        waitMins,
+        arrivesBeforeOpen,
+        dayOffset,
+        leaveMins: currentMins,
+      };
     });
   }, [smartRoute.ordered, departureTime, leg]);
 
@@ -2826,27 +3184,21 @@ function MainApp() {
   );
   const merchMessage = useMemo(() => {
     if (merchStops.length === 0) return '';
-    const hm = (mins: number) => {
-      const w = ((mins % 1440) + 1440) % 1440;
-      return `${Math.floor(w / 60)}:${String(w % 60).padStart(2, '0')}`;
-    };
     const truckNote = contractorOn(selectedDay) ? ` • ${TRUCK_LABELS[selectedTruck]}` : '';
-    const lines: string[] = [`👷 *סדרנים • יום ${DAY_SHORT_LABELS[selectedDay]}${truckNote}*`, ''];
-    merchStops.forEach((st) => {
-      const arrive = parseTimeToMinutes(st.eta);
-      const from = Math.floor((arrive - 30) / 30) * 30;
-      const to = from + 60;
+    const lines: string[] = [
+      `👷 *סידור הגעת המשאית לסדרנים • יום ${DAY_SHORT_LABELS[selectedDay]}${truckNote}*`,
+      '',
+    ];
+    merchStops.forEach((st, i) => {
       const nextDay = st.dayOffset > 0 ? ' (למחרת)' : '';
-      const name = BRANCH_ALIASES[st.branch.id]?.[0] || st.branch.name;
-      lines.push(
-        st.idx === 0
-          ? `*${name}* יורד ראשון בערך בשעה בין ${hm(from)} ל-${hm(to)}${nextDay}`
-          : `*${name}* יגיע המשטח סביב השעה ${hm(from)} ל-${hm(to)}${nextDay}`
-      );
-      if (st.branch.address) lines.push(`📍 ${st.branch.address}`);
+      lines.push(`${i + 1}. *${st.branch.name}* – הגעה משוערת ${st.eta}${nextDay}`);
+      const a = st.branch.address?.trim() || '';
+      const where = !a ? st.branch.city : a.includes(st.branch.city) ? a : `${a}, ${st.branch.city}`;
+      lines.push(`   📍 ${where} • ${st.branch.pallets || 0} משטחים`);
     });
+    lines.push('', 'השעות משוערות, אעדכן אם יש שינוי.');
     return lines.join('\n');
-  }, [merchStops, selectedDay, selectedTruck, contractorOn, departureTime]);
+  }, [merchStops, selectedDay, selectedTruck, contractorOn]);
 
   // a new day, truck or departure time starts a fresh draft
   useEffect(() => {
@@ -3021,6 +3373,25 @@ function MainApp() {
       </nav>
 
       <main>
+        <input
+          ref={photoInputRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          style={{ display: 'none' }}
+          onChange={(e) => onPhotoPicked(e.target.files?.[0])}
+        />
+        {photoView && (
+          <PhotoViewer
+            code={syncCode}
+            photoKey={photoView.key}
+            title={photoView.title}
+            onClose={() => setPhotoView(null)}
+            onRetake={() => takePhoto(photoView.orderIds, photoView.title)}
+            onDelete={() => deletePhoto(photoView.key, photoView.orderIds)}
+          />
+        )}
+        {photoToast && <div className="ph-toast">{photoToast}</div>}
         {editingOrderId && !editingBranch && (() => {
           const o = weeklyOrders.find((x) => x.id === editingOrderId);
           if (!o) return null;
@@ -3104,6 +3475,8 @@ function MainApp() {
                   הערה
                   <input value={o.orderNote} placeholder="לדוגמה: להתקשר לפני הגעה" onChange={(e) => patchOrder(o.id, { orderNote: e.target.value })} />
                 </label>
+
+                <div className="os-photo">{photoButton([o], o.branchName, 'btn')}</div>
 
                 <div className="os-actions">
                   <button type="button" className={`btn ${o.delivered ? 'btn-done' : ''}`} onClick={() => toggleOrderDelivered(o.id, o.branchId)}>
@@ -3496,6 +3869,12 @@ function MainApp() {
                   if (dayOrders.some((o) => o.day === d && truckOf(o) === 'contractor')) return;
                   setContractorDaysSet((prev) => prev.filter((x) => x !== d));
                   if (selectedDay === d) setSelectedTruck('main');
+                }}
+                onRoute={(d) => {
+                  handleDayChange(d);
+                  setSelectedTruck('main');
+                  setOnlyActiveToday(true);
+                  setTab('route');
                 }}
               />
             )}
@@ -4063,6 +4442,18 @@ function MainApp() {
               </div>
               <div className="rh-title">יום {DAY_SHORT_LABELS[selectedDay]}</div>
               {optNote && <div className="rh-opt">{optNote}</div>}
+              {stopsWithEta.length > 0 && stopsWithEta[0].waitMins >= 10 && (
+                <div className="rh-depart">
+                  ⏳ ביציאה ב-{departureTime} המשאית מחכה {stopsWithEta[0].waitMins} דק׳ לפתיחה של {stopsWithEta[0].branch.name}.
+                  <button
+                    type="button"
+                    className="btn btn-xs btn-gold"
+                    onClick={() => setDepartureTime(formatMinutes(parseTimeToMinutes(departureTime) + stopsWithEta[0].waitMins))}
+                  >
+                    לצאת ב-{formatMinutes(parseTimeToMinutes(departureTime) + stopsWithEta[0].waitMins)}
+                  </button>
+                </div>
+              )}
               <RouteMap
                 showLine
                 points={stopsWithEta.map(({ branch: b }, idx) => ({
@@ -4106,7 +4497,7 @@ function MainApp() {
                     <div className="tl-body"><b>קצרין</b><small>נקודת יציאה</small></div>
                     <div className="tl-time">{departureTime}</div>
                   </div>
-                  {stopsWithEta.map(({ branch: b, distFromPrevKm, eta, arrivesBeforeOpen, dayOffset }, idx) => {
+                  {stopsWithEta.map(({ branch: b, distFromPrevKm, eta, arrive, waitMins, arrivesBeforeOpen, dayOffset }, idx) => {
                     const open = openStopId === b.id;
                     return (
                       <div key={b.id} className={`tl-item ${b.delivered ? 'tl-done' : ''} ${open ? 'tl-open' : ''}`}>
@@ -4139,7 +4530,7 @@ function MainApp() {
                               {b.needsMerchandiser && <span>👷 סדרן</span>}
                               {b.hasReturns && <span>🔄 החזרות</span>}
                               {b.pallets > 0 && <span>📦 {b.pallets}</span>}
-                              {!b.earlyDropoff && arrivesBeforeOpen && <span className="tl-warn">⏰ לפני פתיחה</span>}
+                              {arrivesBeforeOpen && <span className="tl-warn">⏳ מגיע {arrive}, ממתין {waitMins} דק׳</span>}
                             </div>
                           </div>
                           <div className="tl-time">
@@ -4159,7 +4550,7 @@ function MainApp() {
                               {b.earlyDropoff
                                 ? 'השארה מוקדמת בלי חתימה'
                                 : arrivesBeforeOpen
-                                ? `הגעה ${eta} לפני פתיחה (${b.opening}) — נדרשת חתימה`
+                                ? `מגיע ${arrive}, הסניף נפתח ב-${b.opening}: פורקים ב-${eta}`
                                 : `פתוח בהגעה (נפתח ב-${b.opening})`}
                             </div>
                             <div className="stop-edit">
@@ -4211,6 +4602,10 @@ function MainApp() {
                               <button type="button" className={`btn btn-sm ${b.delivered ? 'btn-done' : ''}`} onClick={() => setStopStatus(b.id, b.delivered ? null : 'done')}>
                                 {b.delivered ? '✔ סופק' : 'סופק'}
                               </button>
+                              {(() => {
+                                const os = dayOrders.filter((o) => o.day === selectedDay && truckOf(o) === selectedTruck && o.branchId === b.id);
+                                return os.length > 0 ? photoButton(os, b.name) : null;
+                              })()}
                             </div>
                           </div>
                         )}
@@ -4321,7 +4716,7 @@ function MainApp() {
                   <div>
                     <b>סדר:</b>{' '}
                     {smartRoute.exact
-                      ? 'נבדקו כל הסדרים האפשריים שעומדים בכללים (ראשונה/אחרונה, ירושלים, הורדה מוקדמת), וזה הקצר ביותר בק״מ, כלומר הכי פחות סולר. בין סדרים שווים נבחר זה עם הכי מעט המתנה והגעה לפני פתיחה.'
+                      ? 'נבדקו כל הסדרים האפשריים שעומדים בכללים (ראשונה/אחרונה, ירושלים, הורדה מוקדמת). סניף שלא מסומן "השארה מוקדמת" פורקים רק כשהוא פתוח, אז נבחר הסדר עם הכי פחות ק״מ והכי פחות עמידה והמתנה לפתיחה.'
                       : 'רשימה ארוכה: סידור מהיר עם שיפורים חוזרים.'}
                     {smartRoute.savedKm > 0 && ` חוסך ~${smartRoute.savedKm} ק״מ לעומת נסיעה ל"קרוב הבא".`}
                     {' '}
@@ -4517,6 +4912,7 @@ function MainApp() {
                             </button>
                           </div>
                         )}
+                        <div className="drv-photo">{photoButton(st.orders, st.branch.name)}</div>
                       </div>
                     ))}
                   </div>
@@ -4531,6 +4927,12 @@ function MainApp() {
                       <div><b>{runCounts.open}</b><small>לא סומן</small></div>
                       <div><b>{runCounts.palletsDone}/{runCounts.palletsTotal}</b><small>משטחים</small></div>
                     </div>
+                    <p className="rep-photos">
+                      📸 צולמו {runStops.filter((st) => st.orders.some((o) => o.photo)).length} מתוך {runStops.length} עצירות
+                      {runStops.some((st) => st.status === 'done' && !st.orders.some((o) => o.photo)) && (
+                        <> • חסר צילום: {runStops.filter((st) => st.status === 'done' && !st.orders.some((o) => o.photo)).map((st) => st.branch.name).join(', ')}</>
+                      )}
+                    </p>
                     {runStops.filter((st) => st.status !== 'done').length > 0 && (
                       <div className="rep-list">
                         {runStops
@@ -4974,6 +5376,7 @@ function WeekTable(props: {
   contractorOn: (d: DayCode) => boolean;
   onAddContractor: (d: DayCode) => void;
   onRemoveContractor: (d: DayCode) => void;
+  onRoute: (d: DayCode) => void;
 }) {
   const { dayOrders, cheetahOrders, branchById, zoneOf } = props;
   const zoneRank = (o: WeeklyOrder) => ZONES.findIndex((z) => z.id === zoneOf(o));
@@ -5023,6 +5426,7 @@ function WeekTable(props: {
             {isMerch && <i title="סדרן">👷</i>}
             {isEarly && <i title="מוקדם">🌅</i>}
             {o.hasReturns && <i title="החזרות">🔄</i>}
+            {o.photo && <i title="יש תמונת משטח">📸</i>}
           </span>
           <span className="tt-wide">{b?.address?.trim() ? b.address : o.city}</span>
         </button>
@@ -5055,6 +5459,11 @@ function WeekTable(props: {
                   <small className={st > DAY_STOP_MAX ? 'over' : st > DAY_STOP_LIMIT ? 'warn' : ''}>
                     {split ? `🚚${st} 🚛${stopsOf(theirs)}` : `${st} • ${palletsOf(c.orders)} מש׳`}
                   </small>
+                  {c.orders.length > 0 && (
+                    <button type="button" className="tt-route" onClick={() => props.onRoute(d)} title="סדר מסלול ליום הזה">
+                      סדר ➔
+                    </button>
+                  )}
                   {split ? (
                     theirs.length === 0 && (
                       <button type="button" className="tt-add" onClick={() => props.onRemoveContractor(d)} title="בטל משאית קבלן">

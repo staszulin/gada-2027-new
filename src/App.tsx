@@ -39,6 +39,8 @@ export type Branch = {
   stopMinutes?: number;
   arriveFrom?: string;
   supplierGps?: string;
+  // routing only: the neighbourhood the truck drives to (see routePlace)
+  place?: string;
 };
 
 export type TruckId = 'main' | 'contractor';
@@ -358,11 +360,57 @@ function normCity(c: string): string {
     .trim();
 }
 
+// Neighbourhoods inside a city with several branches far apart. Without them every branch of
+// a city sits on one point, so the order inside the city (and how the city is entered) was a guess.
+// The place key goes to the road router like a city name; getCoords knows these keys exactly.
+const PLACE_COORDS: Record<string, [number, number]> = {
+  'מודיעין · אזור התעשייה': [31.888, 34.962],
+  'מודיעין · עזריאלי': [31.8995, 35.0072],
+  'ירושלים · פסגת זאב': [31.824, 35.241],
+  'ירושלים · תלפיות': [31.752, 35.215],
+  'ירושלים · דוידקה': [31.786, 35.213],
+  'ירושלים · מרכז העיר': [31.782, 35.217],
+  'ירושלים · גבעת שאול': [31.789, 35.19],
+  'ירושלים · מלחה': [31.751, 35.188],
+  'ירושלים · בית וגן': [31.768, 35.19],
+  'מעלה אדומים · קניון עופר אדומים': [31.776, 35.297],
+};
+// name first (some addresses are wrong: Lev HaPisga is in Pisgat Ze'ev, not at the bus station)
+const PLACE_RULES: { city: string; words: string[]; place: string }[] = [
+  { city: 'ירושלים', words: ['לב הפסגה', 'פסגת זאב'], place: 'ירושלים · פסגת זאב' },
+  { city: 'ירושלים', words: ['תלפיות', 'יד חרוצים'], place: 'ירושלים · תלפיות' },
+  { city: 'ירושלים', words: ['דוידקה', 'יפו 97'], place: 'ירושלים · דוידקה' },
+  { city: 'ירושלים', words: ['בן יהודה', 'אגריפס'], place: 'ירושלים · מרכז העיר' },
+  { city: 'ירושלים', words: ['גבעת שאול', 'כנפי נשרים'], place: 'ירושלים · גבעת שאול' },
+  { city: 'ירושלים', words: ['מלחה'], place: 'ירושלים · מלחה' },
+  { city: 'ירושלים', words: ['בית וגן'], place: 'ירושלים · בית וגן' },
+  { city: 'מודיעין', words: ['עזריאלי', 'עינב'], place: 'מודיעין · עזריאלי' },
+  { city: 'מודיעין', words: ['המלאכ', 'ישפרו', 'א.ת מודיעין', 'אזור התעשייה', 'רמי לוי', 'ליגד'], place: 'מודיעין · אזור התעשייה' },
+  { city: 'מעלה אדומים', words: ['עופר אדומים'], place: 'מעלה אדומים · קניון עופר אדומים' },
+];
+
+function routePlace(b: { name: string; city: string; address?: string }): string {
+  const city = b.city || '';
+  if (city.includes('מודיעין עילית')) return city;
+  for (const r of PLACE_RULES) {
+    if (!city.includes(r.city)) continue;
+    if (r.words.some((w) => b.name.includes(w))) return r.place;
+  }
+  for (const r of PLACE_RULES) {
+    if (!city.includes(r.city)) continue;
+    if (r.words.some((w) => (b.address || '').includes(w) || city.includes(w))) return r.place;
+  }
+  return city;
+}
+
+// where the truck goes for a stop: its neighbourhood when known, else its city
+const placeOf = (b: { city: string; place?: string }) => b.place || b.city;
+
 let NORM_COORDS: Record<string, [number, number]> | null = null;
 const COORDS_CACHE: Record<string, [number, number]> = {};
 
 function getCoords(city: string): [number, number] {
-  const hit = COORDS_CACHE[city];
+  const hit = COORDS_CACHE[city] || PLACE_COORDS[city];
   if (hit) return hit;
   if (!NORM_COORDS) {
     NORM_COORDS = {};
@@ -763,17 +811,17 @@ function buildSmartRoute(
     const left = [...list];
     let at = from;
     while (left.length) {
-      left.sort((a, b) => leg(at, a.city).km - leg(at, b.city).km);
+      left.sort((a, b) => leg(at, placeOf(a)).km - leg(at, placeOf(b)).km);
       const s = left.shift()!;
       out.push(s);
-      at = s.city;
+      at = placeOf(s);
     }
     return out;
   };
   const head = [...(first ? [first] : []), ...jerRanked];
-  const afterHead = head.length ? head[head.length - 1].city : HOME_CITY;
+  const afterHead = head.length ? placeOf(head[head.length - 1]) : HOME_CITY;
   const earlyNN = nearestNext(early, afterHead);
-  const freeNN = nearestNext(free, earlyNN.length ? earlyNN[earlyNN.length - 1].city : afterHead);
+  const freeNN = nearestNext(free, earlyNN.length ? placeOf(earlyNN[earlyNN.length - 1]) : afterHead);
   const baseKm = evaluate([...head, ...earlyNN, ...freeNN, ...(last ? [last] : [])], HOME_CITY, departMins, leg).km;
   const savedKm = Math.max(0, Math.round(baseKm - res.km));
 
@@ -786,7 +834,7 @@ function buildSmartRoute(
   }
   if (!endReason) {
     const tail = ordered[ordered.length - 1];
-    endReason = `${tail.name} — אחרונה לפני החזרה לקצרין (${Math.round(leg(tail.city, HOME_CITY).km)} ק״מ)`;
+    endReason = `${tail.name} — אחרונה לפני החזרה לקצרין (${Math.round(leg(placeOf(tail), HOME_CITY).km)} ק״מ)`;
   }
   return { ordered, startReason, endReason, totalKm: Math.round(res.km), exact: res.exact, savedKm };
 }
@@ -3054,7 +3102,7 @@ function MainApp() {
     return base.map((b) => {
       const mk = orderMarksByBranch.get(b.id);
       const st = dayStopOrders.get(b.id);
-      const out = { ...b, delivered: st ? st.done : false };
+      const out = { ...b, delivered: st ? st.done : false, place: routePlace(b) };
       if (st) {
         out.pallets = st.pallets;
         if (st.returns) out.hasReturns = true;
@@ -3082,7 +3130,7 @@ function MainApp() {
 
   // real road distances for the cities on this route (the estimate until they arrive)
   const routeCities = useMemo(
-    () => (branchesForRouting.length > 0 ? [HOME_CITY, ...branchesForRouting.map((b) => b.city)] : []),
+    () => (branchesForRouting.length > 0 ? [HOME_CITY, ...branchesForRouting.map((b) => placeOf(b))] : []),
     [branchesForRouting]
   );
   const { leg, source: roadSource } = useRoadLegs(routeCities, getCoords, estimateLeg);
@@ -3096,7 +3144,7 @@ function MainApp() {
     let currentMins = parseTimeToMinutes(departureTime);
     let prevCity = 'קצרין';
     return smartRoute.ordered.map((b) => {
-      const l = leg(prevCity, b.city);
+      const l = leg(prevCity, placeOf(b));
       const distKm = Math.round(l.km);
       const driveMins = Math.max(8, l.min);
       currentMins += driveMins;
@@ -3109,7 +3157,7 @@ function MainApp() {
       const arrivesBeforeOpen = waitMins > 0;
       const dayOffset = Math.floor(currentMins / 1440);
       currentMins += b.stopMinutes || 15;
-      prevCity = b.city;
+      prevCity = placeOf(b);
       return {
         branch: b,
         distFromPrevKm: distKm,
@@ -3132,7 +3180,7 @@ function MainApp() {
     });
     if (stopsWithEta.length > 0) mins = stopsWithEta[stopsWithEta.length - 1].leaveMins - startMins;
     if (stopsWithEta.length > 0) {
-      const back = leg(stopsWithEta[stopsWithEta.length - 1].branch.city, HOME_CITY);
+      const back = leg(placeOf(stopsWithEta[stopsWithEta.length - 1].branch), HOME_CITY);
       km += back.km;
       mins += back.min;
     }

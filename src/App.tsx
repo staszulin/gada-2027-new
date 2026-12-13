@@ -1340,7 +1340,7 @@ function MainApp() {
   // orders that go on a truck; Jerusalem orders waiting for their run and Cheetah shipments are kept apart
   const dayOrders = useMemo(() => weeklyOrders.filter((o) => !o.jerHold && !o.cheetah), [weeklyOrders]);
   const cheetahOrders = useMemo(() => weeklyOrders.filter((o) => o.cheetah), [weeklyOrders]);
-  const [weekView, setWeekView] = useState<'board' | 'table'>('board');
+  const [weekView, setWeekView] = useState<'board' | 'table'>('table');
   const [quickCheetah, setQuickCheetah] = useState(false);
   const [editingOrderId, setEditingOrderId] = useState<string>('');
   const jerHeld = useMemo(() => weeklyOrders.filter((o) => o.jerHold && !o.delivered && !o.status), [weeklyOrders]);
@@ -2254,10 +2254,11 @@ function MainApp() {
     const isNewStop = (d: DayCode, t: TruckId) =>
       !dayOrders.some((o) => o.day === d && truckOf(o) === t && o.branchId === b.id && !o.delivered && !o.status);
     const load = (d: DayCode, t: TruckId) => stopsByDayTruck(d, t) + (isNewStop(d, t) ? 1 : 0);
+    const fits = (d: DayCode, t: TruckId) => load(d,t) <= DAY_STOP_LIMIT && dayOrders.filter(o => o.day === d && truckOf(o) === t && !o.delivered && !o.status).reduce((sum,o)=>sum+o.pallets,0) + orderPalletsInput <= 10;
     const pick = (d: DayCode): TruckId | null => {
-      if (want === 'contractor') return load(d, 'contractor') <= DAY_STOP_LIMIT ? 'contractor' : null;
-      if (load(d, 'main') <= DAY_STOP_LIMIT) return 'main';
-      if (contractorOn(d) && load(d, 'contractor') <= DAY_STOP_LIMIT) return 'contractor';
+      if (want === 'contractor') return fits(d, 'contractor') ? 'contractor' : null;
+      if (fits(d, 'main')) return 'main';
+      if (contractorOn(d) && fits(d, 'contractor')) return 'contractor';
       return null;
     };
     const day = safeDayFor(b, orderDayFor(b));
@@ -3863,6 +3864,15 @@ function MainApp() {
                 branchById={branchById}
                 zoneOf={zoneOfOrder}
                 onOpen={setEditingOrderId}
+                onMove={(id, day) => {
+                  const o = weeklyOrders.find(x => x.id === id);
+                  if (!o || o.delivered || o.status || o.loaded) return;
+                  if (!day) { setEditingOrderId(id); return; }
+                  if (o.cheetah) { setEditingOrderId(id); return; }
+                  const b = branchById.get(o.branchId) || {city:o.city,zone:undefined};
+                  if (dayBlockedFor(b, day)) { setLastAssignedMsg('יום החלוקה אינו זמין לסניף זה'); return; }
+                  patchOrder(id, {day, dueDate:undefined, truck: contractorOn(day) ? o.truck : undefined});
+                }}
                 contractorOn={contractorOn}
                 onAddContractor={(d) => setContractorDaysSet((prev) => (prev.includes(d) ? prev : [...prev, d]))}
                 onRemoveContractor={(d) => {
@@ -5373,12 +5383,15 @@ function WeekTable(props: {
   branchById: Map<string, Branch>;
   zoneOf: (o: WeeklyOrder) => ZoneId;
   onOpen: (id: string) => void;
+  onMove: (id: string, day: DayCode | null) => void;
   contractorOn: (d: DayCode) => boolean;
   onAddContractor: (d: DayCode) => void;
   onRemoveContractor: (d: DayCode) => void;
   onRoute: (d: DayCode) => void;
 }) {
   const { dayOrders, cheetahOrders, branchById, zoneOf } = props;
+  const [dragId, setDragId] = useState<string | null>(null);
+  const drop = (e: React.DragEvent, day: DayCode | null) => { e.preventDefault(); if (dragId) props.onMove(dragId,day); setDragId(null); };
   const zoneRank = (o: WeeklyOrder) => ZONES.findIndex((z) => z.id === zoneOf(o));
   const sortStops = (os: WeeklyOrder[]) =>
     os
@@ -5406,7 +5419,7 @@ function WeekTable(props: {
     const isEarly = o.early ?? Boolean(b?.earlyDropoff);
     return (
       <td key={o.id} className={`${contractor ? 'tt-c' : ''} ${cheetah ? 'tt-ch' : ''} ${o.delivered || o.status === 'done' ? 'tt-done' : ''}`}>
-        <button type="button" className="tt-stop" onClick={() => props.onOpen(o.id)} aria-label={`ערוך ${o.branchName}`}>
+        <button type="button" className="tt-stop" draggable={!o.delivered && !o.status && !o.loaded} onDragStart={e => { setDragId(o.id); e.dataTransfer.setData("text/plain", o.id); e.dataTransfer.effectAllowed = "move"; }} onDragEnd={() => setDragId(null)} onClick={() => props.onOpen(o.id)} aria-label={`ערוך ${o.branchName}`}>
           <span className="tt-board-name">{o.branchName}</span>
           <span className="tt-board-address">{[o.city, b?.address?.trim()].filter(Boolean).join(" · ")}</span>
           <span className="tt-meta">
@@ -5433,7 +5446,7 @@ function WeekTable(props: {
             {cols.map((c) => {
               if (!c.day) {
                 return (
-                  <th key={c.key} className="tt-ch">
+                  <th key={c.key} className="tt-ch" onDragOver={e => {if(dragId)e.preventDefault();}} onDrop={e => drop(e,null)}>
                     <b>📦 צ'יטה</b>
                     <small>{c.orders.length} • {c.orders.reduce((s, o) => s + (o.cartons || 1), 0)} קר׳</small>
                   </th>
@@ -5445,8 +5458,9 @@ function WeekTable(props: {
               const theirs = c.orders.filter((o) => truckOf(o) === 'contractor');
               const st = stopsOf(mine);
               return (
-                <th key={c.key}>
+                <th key={c.key} onDragOver={e => {if(dragId)e.preventDefault();}} onDrop={e => drop(e,d)}>
                   <b>{DAY_SHORT_LABELS[d]}</b>
+                  <small className={palletsOf(mine.filter(o=>!o.delivered&&!o.status)) > 10 || palletsOf(theirs.filter(o=>!o.delivered&&!o.status)) > 10 ? "over" : ""}>ראשית {palletsOf(mine.filter(o=>!o.delivered&&!o.status))}/10{split ? ` · קבלן ${palletsOf(theirs.filter(o=>!o.delivered&&!o.status))}/10` : ""}</small>
                   <small className={st > DAY_STOP_MAX ? 'over' : st > DAY_STOP_LIMIT ? 'warn' : ''}>
                     {split ? `🚚${st} 🚛${stopsOf(theirs)}` : `${st} • ${palletsOf(c.orders)} מש׳`}
                   </small>
@@ -5480,7 +5494,7 @@ function WeekTable(props: {
         </thead>
         <tbody>
           {Array.from({ length: rows }, (_, i) => (
-            <tr key={i}><th scope="row" className="tt-board-index">{i + 1}</th>{cols.map((c) => cell(c.orders[i], !c.day, `${c.key}-${i}`))}</tr>
+            <tr key={i}><th scope="row" className="tt-board-index">{i + 1}</th>{cols.map((c) => { const node = cell(c.orders[i], !c.day, `${c.key}-${i}`); return React.cloneElement(node, {onDragOver:(e:React.DragEvent)=>{if(dragId)e.preventDefault();},onDrop:(e:React.DragEvent)=>drop(e,c.day)}); })}</tr>
           ))}
         </tbody>
         <tfoot><tr><th scope="row">סה״כ</th>{cols.map(c => <td key={c.key}>{c.day ? `${palletsOf(c.orders)} משטחים` : `${c.orders.length} הזמנות`}</td>)}</tr></tfoot>

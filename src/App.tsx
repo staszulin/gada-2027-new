@@ -4749,6 +4749,17 @@ function MainApp() {
                   </div>
                 )}
                 {totalPalletsInRoute > 10 && <div role="alert" className="tt-board-alerts">חריגה מקיבולת המשאית: {totalPalletsInRoute}/10 משטחים. יש לשנות שיבוץ לפני העמסה.</div>}
+                <section className="tt-board-alerts" aria-label="המלצות תפעוליות">
+                  <strong>משימות לפני יציאה</strong>
+                  {smartRoute.ordered.some(b=>!b.address?.trim()) && <div>יש להשלים כתובות חסרות לפני ניווט.</div>}
+                  {merchStops.length>0 && <div>תאם סדרנים ב-{merchStops.length} סניפים. תחילת פריקה משוערת: {merchStops[0].eta}.</div>}
+                  {euroStopsInRoute>0 && <div>ודא משטחי יורו עבור {euroStopsInRoute} תחנות.</div>}
+                  {returnStopsInRoute>0 && <div>השאר מקום להחזרות מ-{returnStopsInRoute} תחנות.</div>}
+                  {stopsWithEta.filter(st=>st.waitMins>0).map(st=><div key={st.branch.id}>{st.branch.name}: המתנה משוערת {st.waitMins} דקות לפתיחה.</div>)}
+                  {stopsWithEta.some(st=>st.dayOffset>0) && <div>המסלול חורג ליום הבא. בדוק שעת יציאה ושיבוץ.</div>}
+                  <div>בדוק עומסי תנועה ומגבלות משאית לפני היציאה.</div>
+                  <small>המלצות לפי כללי תפעול ונתוני המסלול; ללא שינוי אוטומטי בהזמנות.</small>
+                </section>
                 <div className="agent-stats">
                   <span>📏 ~{smartRoute.totalKm} ק״מ</span>
                   <span>📦 {totalPalletsInRoute} משטחים</span>

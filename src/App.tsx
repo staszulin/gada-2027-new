@@ -1,6 +1,6 @@
 import React, { Component, Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import branchesData from './branches.json';
-import { evaluate, optimizeRoute, type Leg, type LegFn } from './routeOptimizer';
+import { evaluate, optimizeRoute, readyAt, type Leg, type LegFn } from './routeOptimizer';
 import { useRoadLegs } from './roadLegs';
 import './index.css';
 
@@ -692,10 +692,14 @@ function buildSmartRoute(
   let first: Branch | undefined =
     candidates.find((b) => b.id === customStartId) || candidates.find((b) => b.stopPosition === 'first');
   let startReason = first ? `בחירה ידנית שלך: ${first.name}` : '';
-  // Jerusalem run: the stops Stas listed keep his order, ahead of everything else
-  const jerRanked = candidates
-    .filter((b) => JER_ROUTE_RANK[b.id] !== undefined && b.id !== first?.id)
-    .sort((a, b) => JER_ROUTE_RANK[a.id] - JER_ROUTE_RANK[b.id]);
+  // Jerusalem run: the stops Stas listed keep his order, ahead of everything else, entering
+  // from the east. When he picks the first stop himself (e.g. Modiin, then up Route 443), that
+  // fixed east entry does not apply: the Jerusalem stops are ordered by the shortest way instead.
+  const jerRanked = first
+    ? []
+    : candidates
+        .filter((b) => JER_ROUTE_RANK[b.id] !== undefined)
+        .sort((a, b) => JER_ROUTE_RANK[a.id] - JER_ROUTE_RANK[b.id]);
   if (!first && jerRanked.length > 0) {
     first = jerRanked.shift()!;
     startReason = `קו ירושלים לפי הסדר הקבוע: נכנסים ממזרח דרך ${first.name}, כי כביש 1 לירושלים סגור למשאית מעל 7 טון בין 5:30 ל-8:30`;
@@ -3037,16 +3041,26 @@ function MainApp() {
       const distKm = Math.round(l.km);
       const driveMins = Math.max(8, l.min);
       currentMins += driveMins;
+      // the truck arrives, and unloads once the store can take it (opening / "arrive from")
+      const arriveMins = currentMins;
+      const ready = readyAt(b);
+      if (ready > currentMins) currentMins = ready;
+      const waitMins = currentMins - arriveMins;
       const eta = formatMinutes(currentMins);
-      const openingMins = parseTimeToMinutes(b.opening || '08:00');
-      const arrivesBeforeOpen = currentMins < openingMins;
-      const waitUntil = b.arriveFrom ? parseTimeToMinutes(b.arriveFrom) : 0;
-      if (waitUntil > currentMins) currentMins = waitUntil;
-      const etaShown = b.arriveFrom && waitUntil >= currentMins ? formatMinutes(currentMins) : eta;
+      const arrivesBeforeOpen = waitMins > 0;
       currentMins += b.stopMinutes || 15;
       prevCity = b.city;
       const dayOffset = Math.floor(currentMins / 1440);
-      return { branch: b, distFromPrevKm: distKm, eta: etaShown, arrivesBeforeOpen, dayOffset, leaveMins: currentMins };
+      return {
+        branch: b,
+        distFromPrevKm: distKm,
+        eta,
+        arrive: formatMinutes(arriveMins),
+        waitMins,
+        arrivesBeforeOpen,
+        dayOffset,
+        leaveMins: currentMins,
+      };
     });
   }, [smartRoute.ordered, departureTime, leg]);
 
@@ -3166,27 +3180,21 @@ function MainApp() {
   );
   const merchMessage = useMemo(() => {
     if (merchStops.length === 0) return '';
-    const hm = (mins: number) => {
-      const w = ((mins % 1440) + 1440) % 1440;
-      return `${Math.floor(w / 60)}:${String(w % 60).padStart(2, '0')}`;
-    };
     const truckNote = contractorOn(selectedDay) ? ` • ${TRUCK_LABELS[selectedTruck]}` : '';
-    const lines: string[] = [`👷 *סדרנים • יום ${DAY_SHORT_LABELS[selectedDay]}${truckNote}*`, ''];
-    merchStops.forEach((st) => {
-      const arrive = parseTimeToMinutes(st.eta);
-      const from = Math.floor((arrive - 30) / 30) * 30;
-      const to = from + 60;
+    const lines: string[] = [
+      `👷 *סידור הגעת המשאית לסדרנים • יום ${DAY_SHORT_LABELS[selectedDay]}${truckNote}*`,
+      '',
+    ];
+    merchStops.forEach((st, i) => {
       const nextDay = st.dayOffset > 0 ? ' (למחרת)' : '';
-      const name = BRANCH_ALIASES[st.branch.id]?.[0] || st.branch.name;
-      lines.push(
-        st.idx === 0
-          ? `*${name}* יורד ראשון בערך בשעה בין ${hm(from)} ל-${hm(to)}${nextDay}`
-          : `*${name}* יגיע המשטח סביב השעה ${hm(from)} ל-${hm(to)}${nextDay}`
-      );
-      if (st.branch.address) lines.push(`📍 ${st.branch.address}`);
+      lines.push(`${i + 1}. *${st.branch.name}* – הגעה משוערת ${st.eta}${nextDay}`);
+      const a = st.branch.address?.trim() || '';
+      const where = !a ? st.branch.city : a.includes(st.branch.city) ? a : `${a}, ${st.branch.city}`;
+      lines.push(`   📍 ${where} • ${st.branch.pallets || 0} משטחים`);
     });
+    lines.push('', 'השעות משוערות, אעדכן אם יש שינוי.');
     return lines.join('\n');
-  }, [merchStops, selectedDay, selectedTruck, contractorOn, departureTime]);
+  }, [merchStops, selectedDay, selectedTruck, contractorOn]);
 
   // a new day, truck or departure time starts a fresh draft
   useEffect(() => {
@@ -4430,6 +4438,18 @@ function MainApp() {
               </div>
               <div className="rh-title">יום {DAY_SHORT_LABELS[selectedDay]}</div>
               {optNote && <div className="rh-opt">{optNote}</div>}
+              {stopsWithEta.length > 0 && stopsWithEta[0].waitMins >= 10 && (
+                <div className="rh-depart">
+                  ⏳ ביציאה ב-{departureTime} המשאית מחכה {stopsWithEta[0].waitMins} דק׳ לפתיחה של {stopsWithEta[0].branch.name}.
+                  <button
+                    type="button"
+                    className="btn btn-xs btn-gold"
+                    onClick={() => setDepartureTime(formatMinutes(parseTimeToMinutes(departureTime) + stopsWithEta[0].waitMins))}
+                  >
+                    לצאת ב-{formatMinutes(parseTimeToMinutes(departureTime) + stopsWithEta[0].waitMins)}
+                  </button>
+                </div>
+              )}
               <RouteMap
                 showLine
                 points={stopsWithEta.map(({ branch: b }, idx) => ({
@@ -4473,7 +4493,7 @@ function MainApp() {
                     <div className="tl-body"><b>קצרין</b><small>נקודת יציאה</small></div>
                     <div className="tl-time">{departureTime}</div>
                   </div>
-                  {stopsWithEta.map(({ branch: b, distFromPrevKm, eta, arrivesBeforeOpen, dayOffset }, idx) => {
+                  {stopsWithEta.map(({ branch: b, distFromPrevKm, eta, arrive, waitMins, arrivesBeforeOpen, dayOffset }, idx) => {
                     const open = openStopId === b.id;
                     return (
                       <div key={b.id} className={`tl-item ${b.delivered ? 'tl-done' : ''} ${open ? 'tl-open' : ''}`}>
@@ -4506,7 +4526,7 @@ function MainApp() {
                               {b.needsMerchandiser && <span>👷 סדרן</span>}
                               {b.hasReturns && <span>🔄 החזרות</span>}
                               {b.pallets > 0 && <span>📦 {b.pallets}</span>}
-                              {!b.earlyDropoff && arrivesBeforeOpen && <span className="tl-warn">⏰ לפני פתיחה</span>}
+                              {arrivesBeforeOpen && <span className="tl-warn">⏳ מגיע {arrive}, ממתין {waitMins} דק׳</span>}
                             </div>
                           </div>
                           <div className="tl-time">
@@ -4526,7 +4546,7 @@ function MainApp() {
                               {b.earlyDropoff
                                 ? 'השארה מוקדמת בלי חתימה'
                                 : arrivesBeforeOpen
-                                ? `הגעה ${eta} לפני פתיחה (${b.opening}) — נדרשת חתימה`
+                                ? `מגיע ${arrive}, הסניף נפתח ב-${b.opening}: פורקים ב-${eta}`
                                 : `פתוח בהגעה (נפתח ב-${b.opening})`}
                             </div>
                             <div className="stop-edit">
@@ -4692,7 +4712,7 @@ function MainApp() {
                   <div>
                     <b>סדר:</b>{' '}
                     {smartRoute.exact
-                      ? 'נבדקו כל הסדרים האפשריים שעומדים בכללים (ראשונה/אחרונה, ירושלים, הורדה מוקדמת), וזה הקצר ביותר בק״מ, כלומר הכי פחות סולר. בין סדרים שווים נבחר זה עם הכי מעט המתנה והגעה לפני פתיחה.'
+                      ? 'נבדקו כל הסדרים האפשריים שעומדים בכללים (ראשונה/אחרונה, ירושלים, הורדה מוקדמת). סניף שלא מסומן "השארה מוקדמת" פורקים רק כשהוא פתוח, אז נבחר הסדר עם הכי פחות ק״מ והכי פחות עמידה והמתנה לפתיחה.'
                       : 'רשימה ארוכה: סידור מהיר עם שיפורים חוזרים.'}
                     {smartRoute.savedKm > 0 && ` חוסך ~${smartRoute.savedKm} ק״מ לעומת נסיעה ל"קרוב הבא".`}
                     {' '}

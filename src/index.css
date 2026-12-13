@@ -433,6 +433,7 @@ input[type='time'] { text-align: right; }
 .lf-pin.lf-home { width: 34px; height: 34px; font-size: 16px; }
 .leaflet-container .leaflet-attribution-flag { width: 12px !important; height: 8px !important; display: inline !important; }
 .rh-opt { margin: -6px 0 12px; color: #8ee9c4; font-size: 13px; font-weight: 600; text-align: right; }
+.rh-depart { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -4px 0 12px; padding: 8px 10px; border-radius: 12px; background: rgba(212,175,55,.08); border: 1px solid rgba(212,175,55,.3); color: #f5d77a; font-size: 13px; text-align: right; }
 
 /* ---------- weekly table + Cheetah ---------- */
 .week-switch { display: flex; gap: 6px; margin: 10px 0; padding: 4px; border: 1px solid var(--line); border-radius: var(--rc); background: var(--s1); }

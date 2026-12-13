@@ -6,8 +6,10 @@
 // For a normal day (up to 12 free stops) the answer is exact: every possible order is
 // considered (dynamic programming over subsets, the Held-Karp method), not a rule of thumb.
 // Bigger lists ("all branches of the day") use a fast heuristic with local improvements.
-// When two orders are equally short (for example the same loop driven the other way round),
-// the one with less waiting and fewer arrivals before a store opens wins.
+// A store that is not approved for early drop-off is unloaded only once it opens, so the truck
+// waits there. The cost of an order is the kilometres plus the minutes the truck stands waiting
+// (1 minute counts like 1 km). Waiting at the first stop is not counted: the driver simply
+// leaves later (the app suggests the departure time).
 
 export type Leg = { km: number; min: number };
 export type LegFn = (fromCity: string, toCity: string) => Leg;
@@ -36,44 +38,53 @@ export type OptResult<T> = {
   ordered: T[];
   km: number;
   exact: boolean;
-  beforeOpenMins: number; // minutes arriving before opening at stops that need a signature
-  waitMins: number; // minutes waiting for a stop's "arrive from" time
+  waitMins: number; // minutes the truck stands waiting after the first stop
 };
 
 const EXACT_LIMIT = 12;
-const KM_TIE = 0.5; // routes within half a kilometre count as equally short
+const WAIT_KM_PER_MIN = 1; // a minute standing still costs like a kilometre driven
 
 function toMins(hhmm: string | undefined, fallback: number): number {
   const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm || '');
   return m ? Number(m[1]) * 60 + Number(m[2]) : fallback;
 }
 
-type Clock = { t: number; before: number; wait: number };
+// t: when the truck leaves the stop; started: a stop was already served (waiting counts from then on)
+type Clock = { t: number; wait: number; started: boolean };
+
+/** When unloading can start at this stop: its "arrive from" time, and its opening unless early drop-off is approved. */
+export function readyAt(s: OptStop): number {
+  const from = s.arriveFrom ? toMins(s.arriveFrom, 0) : 0;
+  const open = s.earlyDropoff ? 0 : toMins(s.opening, 480);
+  return Math.max(from, open);
+}
 
 function visit(c: Clock, s: OptStop, driveMin: number): Clock {
   let t = c.t + driveMin;
   let wait = c.wait;
-  let before = c.before;
-  const from = s.arriveFrom ? toMins(s.arriveFrom, 0) : 0;
-  if (from > t) {
-    wait += from - t;
-    t = from;
+  const ready = readyAt(s);
+  if (ready > t) {
+    if (c.started) wait += ready - t;
+    t = ready;
   }
-  if (!s.earlyDropoff) before += Math.max(0, toMins(s.opening, 480) - t);
-  return { t: t + (s.stopMinutes || 15), before, wait };
+  return { t: t + (s.stopMinutes || 15), wait, started: true };
 }
 
-// lower is better: kilometres first, then time lost at stores
-function better(aKm: number, aPen: number, bKm: number, bPen: number): boolean {
-  if (aKm < bKm - KM_TIE) return true;
-  if (aKm > bKm + KM_TIE) return false;
-  return aPen < bPen;
+const cost = (km: number, wait: number) => km + wait * WAIT_KM_PER_MIN;
+
+// lower is better: kilometres plus minutes standing, then the earlier finish
+function better(aKm: number, aWait: number, aT: number, bKm: number, bWait: number, bT: number): boolean {
+  const a = cost(aKm, aWait);
+  const b = cost(bKm, bWait);
+  if (a < b - 0.5) return true;
+  if (a > b + 0.5) return false;
+  return aT < bT;
 }
 
 /** Full evaluation of a finished order (kilometres including the drive home, and timing). */
 export function evaluate<T extends OptStop>(order: T[], home: string, departMins: number, leg: LegFn) {
   let km = 0;
-  let clock: Clock = { t: departMins, before: 0, wait: 0 };
+  let clock: Clock = { t: departMins, wait: 0, started: false };
   let at = home;
   for (const s of order) {
     const l = leg(at, s.city);
@@ -82,7 +93,7 @@ export function evaluate<T extends OptStop>(order: T[], home: string, departMins
     at = s.city;
   }
   km += leg(at, home).km;
-  return { km, beforeOpenMins: clock.before, waitMins: clock.wait };
+  return { km, waitMins: clock.wait };
 }
 
 export function optimizeRoute<T extends OptStop>(input: OptInput<T>): OptResult<T> {
@@ -91,7 +102,7 @@ export function optimizeRoute<T extends OptStop>(input: OptInput<T>): OptResult<
 
   // walk the fixed head to know where (and when) the free part starts
   let at = home;
-  let clock0: Clock = { t: departMins, before: 0, wait: 0 };
+  let clock0: Clock = { t: departMins, wait: 0, started: false };
   for (const s of head) {
     const l = leg(at, s.city);
     clock0 = visit(clock0, s, l.min);
@@ -107,12 +118,12 @@ export function optimizeRoute<T extends OptStop>(input: OptInput<T>): OptResult<
   else if (n <= EXACT_LIMIT) middle = solveExact(nodes, early.length, at, endCity, clock0, leg);
   else {
     exact = false;
-    middle = solveHeuristic(nodes, early.length, at, endCity, leg);
+    middle = solveHeuristic(nodes, early.length, at, endCity, clock0, leg);
   }
 
   const ordered = [...head, ...middle, ...(last ? [last] : [])];
   const ev = evaluate(ordered, home, departMins, leg);
-  return { ordered, km: ev.km, exact, beforeOpenMins: ev.beforeOpenMins, waitMins: ev.waitMins };
+  return { ordered, km: ev.km, exact, waitMins: ev.waitMins };
 }
 
 // Held-Karp over subsets. Nodes [0, nEarly) are early stops and must all be visited before
@@ -128,7 +139,6 @@ function solveExact<T extends OptStop>(nodes: T[], nEarly: number, start: string
   const size = (1 << n) * n;
   const km = new Float64Array(size).fill(Infinity);
   const t = new Float64Array(size);
-  const before = new Float64Array(size);
   const wait = new Float64Array(size);
   const prev = new Int32Array(size).fill(-1);
 
@@ -140,7 +150,6 @@ function solveExact<T extends OptStop>(nodes: T[], nEarly: number, start: string
     const c = visit(clock0, nodes[j], fromStart[j].min);
     km[idx] = fromStart[j].km;
     t[idx] = c.t;
-    before[idx] = c.before;
     wait[idx] = c.wait;
   }
 
@@ -150,7 +159,7 @@ function solveExact<T extends OptStop>(nodes: T[], nEarly: number, start: string
       const idx = mask * n + i;
       const base = km[idx];
       if (base === Infinity) continue;
-      const clock: Clock = { t: t[idx], before: before[idx], wait: wait[idx] };
+      const clock: Clock = { t: t[idx], wait: wait[idx], started: true };
       for (let j = 0; j < n; j++) {
         if (mask & (1 << j) || !allowed(mask, j)) continue;
         const nm = mask | (1 << j);
@@ -158,10 +167,9 @@ function solveExact<T extends OptStop>(nodes: T[], nEarly: number, start: string
         const l = between[i][j];
         const nkm = base + l.km;
         const c = visit(clock, nodes[j], l.min);
-        if (km[nidx] === Infinity || better(nkm, c.before + c.wait, km[nidx], before[nidx] + wait[nidx])) {
+        if (km[nidx] === Infinity || better(nkm, c.wait, c.t, km[nidx], wait[nidx], t[nidx])) {
           km[nidx] = nkm;
           t[nidx] = c.t;
-          before[nidx] = c.before;
           wait[nidx] = c.wait;
           prev[nidx] = i;
         }
@@ -171,16 +179,17 @@ function solveExact<T extends OptStop>(nodes: T[], nEarly: number, start: string
 
   let bestI = -1;
   let bestKm = Infinity;
-  let bestPen = Infinity;
+  let bestWait = Infinity;
+  let bestT = Infinity;
   for (let i = 0; i < n; i++) {
     const idx = full * n + i;
     if (km[idx] === Infinity) continue;
     const total = km[idx] + toEnd[i];
-    const pen = before[idx] + wait[idx];
-    if (bestI < 0 || better(total, pen, bestKm, bestPen)) {
+    if (bestI < 0 || better(total, wait[idx], t[idx], bestKm, bestWait, bestT)) {
       bestI = i;
       bestKm = total;
-      bestPen = pen;
+      bestWait = wait[idx];
+      bestT = t[idx];
     }
   }
   const order: T[] = [];
@@ -197,17 +206,20 @@ function solveExact<T extends OptStop>(nodes: T[], nEarly: number, start: string
 
 // For long lists: nearest neighbour, then 2-opt and "move one stop" improvements,
 // keeping early stops ahead of the rest.
-function solveHeuristic<T extends OptStop>(nodes: T[], nEarly: number, start: string, endCity: string, leg: LegFn): T[] {
+function solveHeuristic<T extends OptStop>(nodes: T[], nEarly: number, start: string, endCity: string, clock0: Clock, leg: LegFn): T[] {
   const earlyIds = new Set(nodes.slice(0, nEarly).map((s) => s.id));
   const isEarly = (s: T) => earlyIds.has(s.id);
   const pathKm = (arr: T[]) => {
     let k = 0;
     let at = start;
+    let c = clock0;
     for (const s of arr) {
-      k += leg(at, s.city).km;
+      const l = leg(at, s.city);
+      k += l.km;
+      c = visit(c, s, l.min);
       at = s.city;
     }
-    return k + leg(at, endCity).km;
+    return cost(k + leg(at, endCity).km, c.wait);
   };
   const valid = (arr: T[]) => {
     let seenFree = false;

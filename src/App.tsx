@@ -1047,6 +1047,27 @@ function normalizeOrderRemote(r: Record<string, unknown>, i: number): WeeklyOrde
   } as WeeklyOrder;
 }
 
+// A code anyone could guess (a word, a name) lets them read and delete the data. A generated code is
+// "gada-" and 26 random characters; 20 characters or more is treated as strong.
+function isWeakSyncCode(code: string): boolean {
+  return code.length < 20;
+}
+
+// copy the pallet photos to a new code; the old code keeps its copy
+async function copyCloudPhotos(from: string, to: string): Promise<number> {
+  const res = await fetch(`${FB_URL}/${from}/ph.json?shallow=true`);
+  if (!res.ok) throw new Error('photos ' + res.status);
+  const keys = Object.keys((await res.json()) || {}).filter((k) => /^p\d{8}-[a-z0-9]+$/.test(k));
+  for (const key of keys) {
+    const r = await fetch(`${FB_URL}/${from}/ph/${key}.json`);
+    if (!r.ok) throw new Error('photo ' + r.status);
+    const data = await r.json();
+    if (typeof data !== 'string') continue;
+    if (!(await photoCloudPut(to, key, data))) throw new Error('photo write');
+  }
+  return keys.length;
+}
+
 function makeSyncCode(): string {
   const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
   let out = 'gada-';
@@ -2027,6 +2048,44 @@ function MainApp() {
     freshConnect.current = true;
     setSyncMsg('');
     setSyncCode(c);
+  }
+
+  const [migrating, setMigrating] = useState(false);
+  async function moveToSecureCode() {
+    const old = syncCode;
+    if (!old || migrating) return;
+    if (syncStatus !== 'ok' || !lastSyncOkAt || Date.now() - lastSyncOkAt > 60_000) {
+      setSyncMsg('יש לחכות לסנכרון תקין (🟢) לפני המעבר לקוד חדש.');
+      return;
+    }
+    if (!window.confirm('ליצור קוד סנכרון חדש ומאובטח ולהעביר אליו את הנתונים מהמכשיר הזה?\n\nמומלץ לבצע כשאף מכשיר אחר לא מעדכן הזמנות. אחרי המעבר יש להקליד את הקוד החדש בכל מכשיר. הנתונים בקוד הישן לא נמחקים.')) return;
+    setMigrating(true);
+    const next = makeSyncCode();
+    try {
+      setSyncMsg('מעתיק תמונות משטחים לקוד החדש…');
+      const photos = await copyCloudPhotos(old, next);
+      // same steps as disconnecting, then connecting to the new, empty code: this device uploads everything
+      remoteB.current = {};
+      remoteO.current = {};
+      remoteCd.current = '';
+      lastV.current = undefined;
+      lastBv.current = undefined;
+      backupCheckedFor.current = '';
+      setCloudBackups(null);
+      try {
+        localStorage.setItem(SYNC_CODE_KEY, next);
+      } catch {
+        // ignore
+      }
+      freshConnect.current = true;
+      setShowSyncCode(true);
+      setSyncCode(next);
+      setSyncMsg(`עברנו לקוד מאובטח${photos ? ` (הועתקו ${photos} תמונות)` : ''}. רשום את הקוד החדש והקלד אותו בכל מכשיר: ${next}`);
+    } catch {
+      setSyncMsg('המעבר לא הושלם: לא הצלחתי להעתיק את התמונות. נשארת בקוד הקודם, ושום דבר לא נמחק.');
+    } finally {
+      setMigrating(false);
+    }
   }
 
   function disconnectSync() {
@@ -5262,6 +5321,14 @@ function MainApp() {
                   <button type="button" className="btn btn-sm" aria-pressed={showSyncCode} onClick={()=>setShowSyncCode(v=>!v)}>{showSyncCode ? "הסתר" : "הצג"}</button>
                   <button type="button" className="btn btn-sm" onClick={async()=>{try{await navigator.clipboard.writeText(syncCode);setSyncMsg("הקוד הועתק. שתף רק עם עובד מורשה.");}catch{setSyncMsg("לא ניתן להעתיק. אפשר להציג ולהעתיק ידנית.");}}}>העתק קוד</button>
                 </div>
+                {isWeakSyncCode(syncCode) && (
+                  <div className="sync-warning" role="alert">
+                    ⚠ קוד הסנכרון קצר וקל לניחוש. מי שמנחש אותו יכול לראות ולמחוק את ההזמנות.
+                    <button type="button" className="btn btn-sm btn-gold" disabled={migrating} onClick={moveToSecureCode}>
+                      {migrating ? 'מעביר…' : 'עבור לקוד מאובטח'}
+                    </button>
+                  </div>
+                )}
                 <div className="sync-state">
                   מצב: {syncStatus === 'ok' ? '🟢 מסונכרן' : syncStatus === 'connecting' ? '🟡 מתחבר' : '🔴 שגיאה'}
                 </div>

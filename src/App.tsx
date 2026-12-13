@@ -5398,16 +5398,6 @@ function WeekTable(props: {
     { key: 'cheetah', day: null as DayCode | null, orders: sortStops(cheetahOrders) },
   ];
   const rows = Math.max(1, ...cols.map((c) => c.orders.length));
-  // chain + city pairs with more than one branch this week, so their short names add a place
-  const dupKeys = (() => {
-    const seen = new Map<string, Set<string>>();
-    [...dayOrders, ...cheetahOrders].forEach((o) => {
-      const k = `${branchById.get(o.branchId)?.chain}|${o.city}`;
-      (seen.get(k) || seen.set(k, new Set()).get(k)!).add(o.branchId);
-    });
-    return new Set([...seen].filter(([, ids]) => ids.size > 1).map(([k]) => k));
-  })();
-
   const cell = (o: WeeklyOrder | undefined, cheetah: boolean, k: string) => {
     if (!o) return <td key={k} className="tt-empty" />;
     const b = branchById.get(o.branchId);
@@ -5417,10 +5407,10 @@ function WeekTable(props: {
     return (
       <td key={o.id} className={`${contractor ? 'tt-c' : ''} ${cheetah ? 'tt-ch' : ''} ${o.delivered || o.status === 'done' ? 'tt-done' : ''}`}>
         <button type="button" className="tt-stop" onClick={() => props.onOpen(o.id)} aria-label={`ערוך ${o.branchName}`}>
-          <span className="tt-name tt-full">{o.branchName}</span>
-          <span className="tt-name tt-short">{shortStopName(o.branchName, b?.chain, o.city, dupKeys.has(`${b?.chain}|${o.city}`))}</span>
+          <span className="tt-board-name">{o.branchName}</span>
+          <span className="tt-board-address">{[o.city, b?.address?.trim()].filter(Boolean).join(" · ")}</span>
           <span className="tt-meta">
-            <b>{cheetah ? `${o.cartons || 1} קר׳` : `${o.pallets} מש׳`}</b>
+            <b className="tt-board-qty" aria-label={cheetah ? `${o.cartons || 1} קרטונים` : `${o.pallets} משטחים`}><svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true"><rect x="4" y="2" width="24" height="23" rx="3" fill="#e4c398" stroke="#946b40"/>{!cheetah && <path d="M2 26H30V29H2ZM4 29V32M16 29V32M28 29V32" stroke="#946b40" strokeWidth="2"/>}<text x="16" y="19" textAnchor="middle" fontSize="14" fontWeight="bold" fill="#38230f">{cheetah ? o.cartons || 1 : o.pallets}</text></svg></b>
             {contractor && <i title="משאית קבלן">🚛</i>}
             {b?.requiresEuroPallet && <i title="משטח יורו">🚨</i>}
             {isMerch && <i title="סדרן">👷</i>}
@@ -5428,7 +5418,7 @@ function WeekTable(props: {
             {o.hasReturns && <i title="החזרות">🔄</i>}
             {o.photo && <i title="יש תמונת משטח">📸</i>}
           </span>
-          <span className="tt-wide">{b?.address?.trim() ? b.address : o.city}</span>
+          <span className="tt-board-notes">{[b?.note, o.orderNote, b?.requiresEuroPallet && !cheetah ? "יורו בלבד" : "", isMerch && !cheetah ? "נדרש סדרן" : "", o.returnsNote].filter(Boolean).filter((v, i, all) => all.indexOf(v) === i).join(" · ")}</span>
         </button>
       </td>
     );
@@ -5436,9 +5426,10 @@ function WeekTable(props: {
 
   return (
     <div className="card tt-card">
-      <table className="tt">
+      <div className="tt-board-scroll"><table className="tt tt-board" dir="rtl">
         <thead>
           <tr>
+            <th scope="col" className="tt-board-index">מס׳</th>
             {cols.map((c) => {
               if (!c.day) {
                 return (
@@ -5489,10 +5480,11 @@ function WeekTable(props: {
         </thead>
         <tbody>
           {Array.from({ length: rows }, (_, i) => (
-            <tr key={i}>{cols.map((c) => cell(c.orders[i], !c.day, `${c.key}-${i}`))}</tr>
+            <tr key={i}><th scope="row" className="tt-board-index">{i + 1}</th>{cols.map((c) => cell(c.orders[i], !c.day, `${c.key}-${i}`))}</tr>
           ))}
         </tbody>
-      </table>
+        <tfoot><tr><th scope="row">סה״כ</th>{cols.map(c => <td key={c.key}>{c.day ? `${palletsOf(c.orders)} משטחים` : `${c.orders.length} הזמנות`}</td>)}</tr></tfoot>
+      </table></div>
       <div className="tt-legend">
         לחיצה על סניף פותחת עריכה (יום, משאית, כמות, צ'יטה) • <span className="tt-lg-c">סגול = משאית קבלן</span> • <span className="tt-lg-ch">כתום = צ'יטה</span>
       </div>

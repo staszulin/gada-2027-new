@@ -2206,6 +2206,9 @@ function MainApp() {
   }
 
   function setOrderTruck(orderId: string, t: TruckId) {
+    const ord = weeklyOrders.find(o=>o.id===orderId);
+    if (!ord || ord.loaded || ord.delivered || ord.status || ord.cheetah) return;
+    if(t==='contractor' && !contractorOn(ord.day)) { setLastAssignedMsg('יש להפעיל משאית קבלן לפני שיבוץ'); return; }
     setWeeklyOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, truck: t === 'contractor' ? 'contractor' : undefined } : o)));
   }
 
@@ -2214,7 +2217,7 @@ function MainApp() {
   function setOrderCheetah(orderId: string, on: boolean) {
     setWeeklyOrders((prev) =>
       prev.map((o) =>
-        o.id !== orderId
+        o.id !== orderId || o.loaded || o.delivered || o.status
           ? o
           : on
           ? { ...o, cheetah: true, cartons: o.cartons || 1, jerHold: undefined, truck: undefined, loaded: undefined }
@@ -2230,14 +2233,13 @@ function MainApp() {
   // how the order leaves: on the main truck, the contractor's truck, or with Cheetah
   function setOrderWay(orderId: string, way: TruckId | 'cheetah') {
     const ord = weeklyOrders.find((o) => o.id === orderId);
-    if (!ord) return;
+    if (!ord || ord.loaded || ord.delivered || ord.status) return;
     if (way === 'cheetah') {
       setOrderCheetah(orderId, true);
       return;
     }
-    if (ord.cheetah) setOrderCheetah(orderId, false);
-    setOrderTruck(orderId, way);
-    if (way === 'contractor') setContractorDaysSet((prev) => (prev.includes(ord.day) ? prev : [...prev, ord.day]));
+    if (way === 'contractor' && !contractorOn(ord.day)) { setLastAssignedMsg('יש להפעיל משאית קבלן לפני שיבוץ'); return; }
+    patchOrder(orderId, {cheetah:undefined,cartons:undefined,pallets:ord.pallets||1,truck:way==='contractor'?'contractor':undefined});
   }
 
   function setOrderCartons(orderId: string, cartons: number) {

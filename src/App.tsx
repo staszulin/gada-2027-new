@@ -36,6 +36,7 @@ export type Branch = {
   stopPosition?: 'first' | 'auto' | 'last';
   stopMinutes?: number;
   arriveFrom?: string;
+  supplierGps?: string;
 };
 
 export type TruckId = 'main' | 'contractor';
@@ -247,7 +248,7 @@ function normalizeBranch(raw: Record<string, unknown>, idx: number): Branch {
     priority: Number(raw.priority) || 0,
     opening: String(raw.opening || '08:00'),
     pallets: Number(raw.pallets) || 0,
-    verified: Boolean(raw.verified),
+    verified: Boolean(raw.verified) && !!String(raw.address || '').trim(),
     note: String(raw.note || ''),
     earlyDropoff: Boolean(raw.earlyDropoff),
     requiresEuroPallet: Boolean(raw.requiresEuroPallet),
@@ -257,6 +258,7 @@ function normalizeBranch(raw: Record<string, unknown>, idx: number): Branch {
     activeToday: Boolean(raw.activeToday),
     delivered: Boolean(raw.delivered),
     addressSource: String(raw.addressSource || ''),
+    supplierGps: String(raw.supplierGps || ''),
     zone: ['north', 'sharon', 'center', 'jer', 'south', 'far'].includes(String(raw.zone)) ? (raw.zone as ZoneId) : undefined,
     stopType: raw.stopType === 'pickup' ? 'pickup' : 'delivery',
     stopPosition: raw.stopPosition === 'first' || raw.stopPosition === 'last' ? raw.stopPosition : 'auto',
@@ -623,12 +625,20 @@ function formatMinutes(totalMins: number): string {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
+function supplierCoordinates(value?: string): string | null {
+  const m = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(value || '');
+  if (!m) return null;
+  const lat = Number(m[1]), lon = Number(m[2]);
+  return lat >= 29 && lat <= 34 && lon >= 34 && lon <= 36 ? `${lat},${lon}` : null;
+}
+
 function getBranchQuery(b: Branch): string {
-  return b.address && b.address.trim() ? `${b.address}, ${b.city}` : `${b.name} ${b.city}`;
+  return supplierCoordinates(b.supplierGps) || [b.name, b.address, b.city].filter(Boolean).join(', ');
 }
 
 function buildWazeLinkForBranch(b: Branch): string {
-  return `https://waze.com/ul?q=${encodeURIComponent(getBranchQuery(b))}&navigate=yes`;
+  const gps = supplierCoordinates(b.supplierGps);
+  return gps ? `https://waze.com/ul?ll=${encodeURIComponent(gps)}&navigate=yes` : `https://waze.com/ul?q=${encodeURIComponent(getBranchQuery(b))}&navigate=yes`;
 }
 
 // Open WhatsApp with a ready message. On a phone go straight to the WhatsApp app (a long Hebrew
@@ -2785,8 +2795,12 @@ function MainApp() {
       city: editingBranch.city.trim(),
       chain: resolveChain(editingBranch.chain, editingBranch.name, orderChains),
       dayLabel: DAY_SHORT_LABELS[editingBranch.day] || editingBranch.dayLabel,
-      verified: true,
+      verified: !!editingBranch.address.trim() && editingBranch.verified,
     };
+    if (normalized.supplierGps && !supplierCoordinates(normalized.supplierGps)) {
+      window.alert('נקודת GPS לא תקינה. יש להזין קו רוחב וקו אורך בישראל, מופרדים בפסיק.');
+      return;
+    }
 
     if (isAddingNew) {
       setBranches((prev) => [normalized, ...prev]);
@@ -3575,6 +3589,14 @@ function MainApp() {
                   onChange={(e) => setEditingBranch({ ...editingBranch, address: e.target.value })}
                   placeholder="רחוב, מספר, רמפה / שער פריקה"
                 />
+              </label>
+              <label>
+                נקודת GPS מדויקת לכניסת ספקים (אופציונלי)
+                <input dir="ltr" value={editingBranch.supplierGps || ''} onChange={(e) => setEditingBranch({ ...editingBranch, supplierGps: e.target.value })} placeholder="32.12345, 35.12345" />
+              </label>
+              <label>
+                קבלת ספקים החל משעה (אם ידועה)
+                <input type="time" value={editingBranch.arriveFrom || ''} onChange={(e) => setEditingBranch({ ...editingBranch, arriveFrom: e.target.value })} />
               </label>
               <div style={{ margin: '-4px 0 8px' }}>
                 <a

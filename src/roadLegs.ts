@@ -43,6 +43,14 @@ export function useRoadLegs(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [list, version]);
 
+  // the router did not answer (no signal, busy): ask again every minute while distances are missing
+  const [retryTick, setRetryTick] = useState(0);
+  useEffect(() => {
+    if (!missing) return;
+    const t = window.setInterval(() => setRetryTick((n) => n + 1), RETRY_MS + 1000);
+    return () => window.clearInterval(t);
+  }, [missing]);
+
   useEffect(() => {
     if (!missing || list.length < 2 || list.length > MAX_CITIES) return;
     if (Date.now() - (lastTry.current[key] || 0) < RETRY_MS) return;
@@ -83,7 +91,7 @@ export function useRoadLegs(
       window.clearTimeout(timer);
       ctrl.abort();
     };
-  }, [key, list, missing, coordsOf]);
+  }, [key, list, missing, coordsOf, retryTick]);
 
   return useMemo(() => {
     const st = storeRef.current;

@@ -2558,13 +2558,14 @@ function MainApp() {
   function changeOrderDay(orderId: string, day: DayCode) {
     const ord = weeklyOrders.find((o) => o.id === orderId);
     const b = ord ? branches.find((x) => x.id === ord.branchId) || { city: ord.city, zone: undefined } : null;
+    if (!ord || ord.loaded || ord.delivered || ord.status) return;
     if (dayBlockedFor(b, day)) {
       setLastAssignedMsg('ביום חמישי לא יוצאים לדרום ולירושלים. ההזמנה נשארה ביום שלה');
       setLastAdded(null);
       return;
     }
     setWeeklyOrders((prev) =>
-      prev.map((o) => (o.id === orderId ? { ...o, day, dueDate: undefined } : o))
+      prev.map((o) => (o.id === orderId ? { ...o, day, dueDate: undefined, truck: contractorOn(day) ? o.truck : undefined } : o))
     );
   }
 
@@ -3200,6 +3201,7 @@ function MainApp() {
       const where = !a ? st.branch.city : a.includes(st.branch.city) ? a : `${a}, ${st.branch.city}`;
       lines.push(`   📍 ${where} • ${st.branch.pallets || 0} משטחים`);
     });
+    lines.splice(1, 0, `הגעה משוערת לסניף הראשון שדורש סדרן: ${merchStops[0].eta}${merchStops[0].dayOffset > 0 ? ' (למחרת)' : ''}`);
     lines.push('', 'השעות משוערות, אעדכן אם יש שינוי.');
     return lines.join('\n');
   }, [merchStops, selectedDay, selectedTruck, contractorOn]);
@@ -5417,6 +5419,8 @@ function WeekTable(props: {
     { key: 'cheetah', day: null as DayCode | null, orders: sortStops(cheetahOrders) },
   ];
   const rows = Math.max(1, ...cols.map((c) => c.orders.length));
+  const alerts = cols.flatMap(c => { if (!c.day) return []; const pending = c.orders.filter(o=>!o.delivered&&!o.status); const main = palletsOf(pending.filter(o=>truckOf(o)==='main')); const contractor = palletsOf(pending.filter(o=>truckOf(o)==='contractor')); const messages:string[]=[]; if(main>10) messages.push(`${DAY_SHORT_LABELS[c.day]}: ראשית ${main}/10 משטחים — ${props.contractorOn(c.day) ? 'בדוק העברה לקבלן או ליום אחר' : 'שקול להזמין קבלן או לשנות יום'}`); if(contractor>10) messages.push(`${DAY_SHORT_LABELS[c.day]}: קבלן ${contractor}/10 משטחים — נדרש שינוי שיבוץ`); if(contractor>0&&!props.contractorOn(c.day)) messages.push(`${DAY_SHORT_LABELS[c.day]}: קיימות הזמנות לקבלן ללא משאית פעילה`); return messages; });
+  const missingAddress = [...dayOrders,...cheetahOrders].filter(o=>!o.delivered&&!o.status&&!branchById.get(o.branchId)?.address?.trim()).length;
   const cell = (o: WeeklyOrder | undefined, cheetah: boolean, k: string) => {
     if (!o) return <td key={k} className="tt-empty" />;
     const b = branchById.get(o.branchId);
@@ -5445,6 +5449,7 @@ function WeekTable(props: {
 
   return (
     <div className="card tt-card">
+      {(alerts.length > 0 || missingAddress > 0) && <aside className="tt-board-alerts" role="status"><strong>בדיקות לפני יציאה</strong>{alerts.map(msg=><div key={msg}>{msg}</div>)}{missingAddress>0 && <div>{missingAddress} הזמנות ללא כתובת מלאה — יש להשלים לפני תכנון המסלול</div>}</aside>}
       <div className="tt-board-scroll"><table className="tt tt-board" dir="rtl">
         <thead>
           <tr>

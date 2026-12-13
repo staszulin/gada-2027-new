@@ -4761,7 +4761,7 @@ function MainApp() {
                 </label>
               </div>
 
-              <DispatchCopilot day={selectedDay} truck={selectedTruck === 'main' ? 'ראשית' : 'קבלן'} pallets={totalPalletsInRoute} km={smartRoute.totalKm} returns={returnStopsInRoute} nextDay={stopsWithEta.some(st=>st.dayOffset>0)} stops={stopsWithEta.map(st=>({name:st.branch.name,city:st.branch.city || '',address:st.branch.address || '',eta:st.eta,wait:st.waitMins,euro:!!st.branch.requiresEuroPallet,merch:!!st.branch.needsMerchandiser}))} />
+              <DispatchCopilot day={selectedDay} truck={selectedTruck === 'main' ? 'ראשית' : 'קבלן'} pallets={totalPalletsInRoute} km={smartRoute.totalKm} returns={returnStopsInRoute} nextDay={stopsWithEta.some(st=>st.dayOffset>0)} stops={stopsWithEta.map(st=>({name:st.branch.name,city:st.branch.city || '',gps:st.branch.supplierGps || '',address:st.branch.address || '',eta:st.eta,wait:st.waitMins,euro:!!st.branch.requiresEuroPallet,merch:!!st.branch.needsMerchandiser}))} />
               <div className="agent-box">
                 <div className="agent-title">🧠 המלצת הסוכן החכם לקו זה:</div>
                 <div>

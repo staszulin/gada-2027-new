@@ -52,6 +52,9 @@ export default function LeafletMap({
     layerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
     return () => {
+      // stop a zoom/fit animation first: removing the map mid-animation throws (_leaflet_pos)
+      map.stop();
+      map.off();
       map.remove();
       mapRef.current = null;
       layerRef.current = null;
@@ -90,7 +93,7 @@ export default function LeafletMap({
     if (showLine && latlngs.length > 1) {
       L.polyline([...latlngs, HOME], { color: '#d4af37', weight: 4, opacity: 0.9 }).addTo(layer);
     }
-    map.fitBounds(L.latLngBounds(latlngs), { padding: [30, 30], maxZoom: 12 });
+    map.fitBounds(L.latLngBounds(latlngs), { padding: [30, 30], maxZoom: 12, animate: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sig, showLine]);
 

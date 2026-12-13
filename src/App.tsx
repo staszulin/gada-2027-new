@@ -4,6 +4,7 @@ import React, { Component, Suspense, lazy, useEffect, useMemo, useRef, useState 
 import branchesData from './branches.json';
 import { evaluate, optimizeRoute, readyAt, type Leg, type LegFn } from './routeOptimizer';
 import { useRoadLegs } from './roadLegs';
+import { fixHastokModiin, HASTOK_AZRIELI_ID, HASTOK_EINAV_ID } from './branchFixes';
 import './index.css';
 
 export type DayCode = 'א' | 'ב' | 'ג' | 'ד' | 'ה';
@@ -296,6 +297,16 @@ function matchKnownChain(text: string, extra: string[] = []): string | null {
 function resolveChain(typed: string, name: string, extra: string[] = []): string {
   return matchKnownChain(typed, extra) || matchKnownChain(name, extra) || (typed || '').trim().replace(/\s+/g, ' ') || 'כללי';
 }
+
+// built-in records that the one-time HaStok Modiin fix copies from (see branchFixes.ts)
+const HASTOK_MODIIN_DEFAULTS = (() => {
+  const raw = Array.isArray(branchesData) ? (branchesData as Record<string, unknown>[]) : [];
+  const pick = (id: string) => {
+    const i = raw.findIndex((x) => x.id === id);
+    return i >= 0 ? normalizeBranch(raw[i], i) : undefined;
+  };
+  return { einav: pick(HASTOK_EINAV_ID), azrieli: pick(HASTOK_AZRIELI_ID) };
+})();
 
 function loadInitialBranches(): Branch[] {
   try {
@@ -1309,6 +1320,11 @@ function PhotoViewer(props: {
 
 function MainApp() {
   const [branches, setBranches] = useState<Branch[]>(() => loadInitialBranches());
+  // one-time fix of saved data: runs again after the cloud list loads, and does nothing once fixed or edited by hand
+  useEffect(() => {
+    const fixed = fixHastokModiin(branches, HASTOK_MODIIN_DEFAULTS);
+    if (fixed) setBranches(fixed);
+  }, [branches]);
 
   const [weeklyOrders, setWeeklyOrders] = useState<WeeklyOrder[]>(() => {
     try {

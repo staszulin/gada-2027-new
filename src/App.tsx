@@ -1772,8 +1772,9 @@ function MainApp() {
     if (!hasCloudData) {
       const snap = snapshotMaps(local.branches, local.weeklyOrders);
       const v = newStamp();
+      // PATCH, not PUT: keeps pallet photos already copied here when moving to a new code
       const put = await fetch(`${FB_URL}/${code}.json`, {
-        method: 'PUT',
+        method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           b: Object.fromEntries(Object.entries(snap.b).map(([k, x]) => [k, JSON.parse(x)])),
@@ -1788,7 +1789,8 @@ function MainApp() {
       remoteCd.current = cdKey(local.contractorDaysSet);
       lastV.current = v;
       lastBv.current = v;
-      setSyncMsg('הקוד חדש: העליתי את הנתונים מהמכשיר הזה לענן.');
+      setSyncMsg(movedNote.current || 'הקוד חדש: העליתי את הנתונים מהמכשיר הזה לענן.');
+      movedNote.current = '';
     } else {
       const meta = data.meta && typeof data.meta === 'object' ? data.meta : {};
       const rb = cleanRemoteBranches(data.b);
@@ -2067,6 +2069,8 @@ function MainApp() {
   }
 
   const [migrating, setMigrating] = useState(false);
+  // shown once the new code has been filled, instead of the plain "new code" message
+  const movedNote = useRef<string>('');
   async function moveToSecureCode() {
     const old = syncCode;
     if (!old || migrating) return;
@@ -2096,7 +2100,8 @@ function MainApp() {
       freshConnect.current = true;
       setShowSyncCode(true);
       setSyncCode(next);
-      setSyncMsg(`עברנו לקוד מאובטח${photos ? ` (הועתקו ${photos} תמונות)` : ''}. רשום את הקוד החדש והקלד אותו בכל מכשיר: ${next}`);
+      movedNote.current = `עברנו לקוד מאובטח${photos ? ` (הועתקו ${photos} תמונות)` : ''}. רשום את הקוד החדש והקלד אותו בכל מכשיר: ${next}`;
+      setSyncMsg('מעביר את הנתונים לקוד החדש…');
     } catch {
       setSyncMsg('המעבר לא הושלם: לא הצלחתי להעתיק את התמונות. נשארת בקוד הקודם, ושום דבר לא נמחק.');
     } finally {

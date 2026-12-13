@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [feature/weekly-dispatch-board]
+    branches: [feature/weekly-dispatch-board, feature/gada-copilot]
 permissions:
   contents: read
 jobs:

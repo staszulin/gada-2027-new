@@ -1364,6 +1364,7 @@ function MainApp() {
   const zonesInUse = useMemo(() => new Set(dayOrders.map((o) => zoneOfOrder(o))), [dayOrders, zoneOfOrder]);
 
   const [waRawText, setWaRawText] = useState('');
+  const [quickDay, setQuickDay] = useState<DayCode | null>(null);
   const [orderBranchInput, setOrderBranchInput] = useState('');
   const [orderCityInput, setOrderCityInput] = useState('');
   const [orderPalletsInput, setOrderPalletsInput] = useState<number>(1);
@@ -2261,10 +2262,10 @@ function MainApp() {
       if (contractorOn(d) && fits(d, 'contractor')) return 'contractor';
       return null;
     };
-    const day = safeDayFor(b, orderDayFor(b));
+    const day = safeDayFor(b, quickDay ?? orderDayFor(b));
     const t = pick(day);
     if (t) return { day, truck: t };
-    if (zoneOfBranch(b) === 'center') {
+    if (!quickDay && zoneOfBranch(b) === 'center') {
       const other = CENTER_DAYS.find((d) => d !== day && pick(d));
       if (other) return { day: other, truck: pick(other) as TruckId };
     }
@@ -2400,6 +2401,8 @@ function MainApp() {
     );
     const stopsAfter = stopsByDayTruck(assignedDay, assignedTruck) + (alreadyThere ? 0 : 1);
     const truckNote = assignedTruck === 'contractor' || contractorOn(assignedDay) ? `, ${TRUCK_LABELS[assignedTruck]}` : '';
+    const palletLoad = dayOrders.filter(o=>o.day===assignedDay && truckOf(o)===assignedTruck && !o.delivered && !o.status).reduce((sum,o)=>sum+o.pallets,0)+orderPalletsInput;
+    const palletWarning = palletLoad > 10 ? ` ⚠️ ${palletLoad}/10 משטחים: נדרש שינוי שיבוץ` : '';
     const loadNote =
       stopsAfter > DAY_STOP_MAX
         ? ` ⚠️ ${stopsAfter} עצירות, יותר מ־${DAY_STOP_MAX}. אפשר להוסיף משאית קבלן או להעביר משהו ליום אחר`
@@ -2407,7 +2410,7 @@ function MainApp() {
         ? ` ⚠️ ${stopsAfter} עצירות במשאית הזו`
         : ` (${stopsAfter} עצירות במשאית הזו)`;
     setLastAssignedMsg(
-      `✅ ${targetBranch.name} נכנס ליום ${DAY_SHORT_LABELS[assignedDay]}${truckNote} • ${orderPalletsInput} משטחים${quickMerch ? ' • 👷 סדרן' : ''}${quickEarly ? ' • 🌅 מוקדם' : ''}${loadNote}`
+      `✅ ${targetBranch.name} נכנס ליום ${DAY_SHORT_LABELS[assignedDay]}${truckNote} • ${orderPalletsInput} משטחים${quickMerch ? ' • 👷 סדרן' : ''}${quickEarly ? ' • 🌅 מוקדם' : ''}${loadNote}${palletWarning}`
     );
     handleDayChange(assignedDay);
 
@@ -3758,7 +3761,8 @@ function MainApp() {
 
         {tab === 'weekly' && (
           <div>
-            <form className="card quick-add" onSubmit={handleAddIncomingOrder}>
+            <form id="weekly-quick-add" className="card quick-add" onSubmit={handleAddIncomingOrder}>
+              <label>יום חלוקה <select value={quickDay ?? ""} onChange={e=>setQuickDay(e.target.value ? e.target.value as DayCode : null)}><option value="">אוטומטי לפי סניף</option>{DAYS_LIST.map(d=><option key={d} value={d}>{DAY_SHORT_LABELS[d]}</option>)}</select></label>
               <div className="qa-row qa-two">
                 <input
                   value={orderBranchInput}
@@ -3864,6 +3868,7 @@ function MainApp() {
                 branchById={branchById}
                 zoneOf={zoneOfOrder}
                 onOpen={setEditingOrderId}
+                onAdd={(day) => { setQuickDay(day); setQuickCheetah(day === null); setQuickTruck('main'); document.getElementById('weekly-quick-add')?.scrollIntoView({block:'center',behavior:'smooth'}); document.querySelector<HTMLInputElement>('#weekly-quick-add input')?.focus({preventScroll:true}); }}
                 onMove={(id, day) => {
                   const o = weeklyOrders.find(x => x.id === id);
                   if (!o || o.delivered || o.status || o.loaded) return;
@@ -5384,6 +5389,7 @@ function WeekTable(props: {
   zoneOf: (o: WeeklyOrder) => ZoneId;
   onOpen: (id: string) => void;
   onMove: (id: string, day: DayCode | null) => void;
+  onAdd: (day: DayCode | null) => void;
   contractorOn: (d: DayCode) => boolean;
   onAddContractor: (d: DayCode) => void;
   onRemoveContractor: (d: DayCode) => void;
@@ -5497,7 +5503,7 @@ function WeekTable(props: {
             <tr key={i}><th scope="row" className="tt-board-index">{i + 1}</th>{cols.map((c) => { const node = cell(c.orders[i], !c.day, `${c.key}-${i}`); return React.cloneElement(node, {onDragOver:(e:React.DragEvent)=>{if(dragId)e.preventDefault();},onDrop:(e:React.DragEvent)=>drop(e,c.day)}); })}</tr>
           ))}
         </tbody>
-        <tfoot><tr><th scope="row">סה״כ</th>{cols.map(c => <td key={c.key}>{c.day ? `${palletsOf(c.orders)} משטחים` : `${c.orders.length} הזמנות`}</td>)}</tr></tfoot>
+        <tfoot><tr><th scope="row">+</th>{cols.map(c=><td key={c.key}><button type="button" className="tt-add" onClick={()=>props.onAdd(c.day)}>+ הוסף הזמנה</button></td>)}</tr><tr><th scope="row">סה״כ</th>{cols.map(c => <td key={c.key}>{c.day ? `${palletsOf(c.orders)} משטחים` : `${c.orders.length} הזמנות`}</td>)}</tr></tfoot>
       </table></div>
       <div className="tt-legend">
         לחיצה על סניף פותחת עריכה (יום, משאית, כמות, צ'יטה) • <span className="tt-lg-c">סגול = משאית קבלן</span> • <span className="tt-lg-ch">כתום = צ'יטה</span>

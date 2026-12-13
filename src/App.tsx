@@ -3057,9 +3057,9 @@ function MainApp() {
       const waitMins = currentMins - arriveMins;
       const eta = formatMinutes(currentMins);
       const arrivesBeforeOpen = waitMins > 0;
+      const dayOffset = Math.floor(currentMins / 1440);
       currentMins += b.stopMinutes || 15;
       prevCity = b.city;
-      const dayOffset = Math.floor(currentMins / 1440);
       return {
         branch: b,
         distFromPrevKm: distKm,
@@ -3097,7 +3097,7 @@ function MainApp() {
   const roadNote =
     roadSource === 'road' ? 'מרחקי כביש אמיתיים' : roadSource === 'partial' ? 'מרחקי כביש בטעינה' : 'מרחקים משוערים';
   const optNote = smartRoute.ordered.length > 1
-    ? `${smartRoute.exact ? '🧠 המסלול הקצר ביותר מכל הסדרים האפשריים' : '🧠 סידור מהיר לרשימה ארוכה'}${
+    ? `${smartRoute.exact ? '🧠 מסלול מיטבי לפי מרחק והמתנה משוערים' : '🧠 סידור מהיר לרשימה ארוכה'}${
         smartRoute.savedKm > 0 ? ` • חוסך ~${smartRoute.savedKm} ק״מ` : ''
       } • ${roadNote}`
     : '';
@@ -4733,15 +4733,16 @@ function MainApp() {
                   <div>
                     <b>סדר:</b>{' '}
                     {smartRoute.exact
-                      ? 'נבדקו כל הסדרים האפשריים שעומדים בכללים (ראשונה/אחרונה, ירושלים, הורדה מוקדמת). סניף שלא מסומן "השארה מוקדמת" פורקים רק כשהוא פתוח, אז נבחר הסדר עם הכי פחות ק״מ והכי פחות עמידה והמתנה לפתיחה.'
+                      ? 'המסלול חושב לפי מרחק והמתנה לפתיחה, תוך שמירה על תחנות קבועות והורדה מוקדמת. התוצאה היא המלצה ולא הבטחה למסלול הקצר ביותר.'
                       : 'רשימה ארוכה: סידור מהיר עם שיפורים חוזרים.'}
                     {smartRoute.savedKm > 0 && ` חוסך ~${smartRoute.savedKm} ק״מ לעומת נסיעה ל"קרוב הבא".`}
                     {' '}
                     {roadSource === 'road'
-                      ? 'המרחקים והזמנים לפי כבישים אמיתיים.'
+                      ? 'המרחקים לפי רשת הכבישים; הזמנים משוערים ואינם כוללים עומסי תנועה בזמן אמת או אימות מגבלות משאית.'
                       : 'כשיש אינטרנט נטענים מרחקי כביש אמיתיים; עד אז המרחקים משוערים.'}
                   </div>
                 )}
+                {totalPalletsInRoute > 10 && <div role="alert" className="tt-board-alerts">חריגה מקיבולת המשאית: {totalPalletsInRoute}/10 משטחים. יש לשנות שיבוץ לפני העמסה.</div>}
                 <div className="agent-stats">
                   <span>📏 ~{smartRoute.totalKm} ק״מ</span>
                   <span>📦 {totalPalletsInRoute} משטחים</span>

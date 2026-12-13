@@ -826,7 +826,7 @@
     "chain": "זול סטוק",
     "name": "זול סטוק קרית אתא",
     "city": "קרית אתא",
-    "address": "",
+    "address": "העצמאות 86, קרית אתא",
     "phone": "",
     "region": "צפון",
     "day": "א",
@@ -835,7 +835,8 @@
     "opening": "08:00",
     "pallets": 0,
     "verified": false,
-    "note": "קרית אתא - ראשון - צפון"
+    "note": "קרית אתא - ראשון - צפון",
+    "addressSource": "אתר רשמי: https://zolstock.co.il/צור-קשר/"
   },
   {
     "id": "b-050",
@@ -924,7 +925,7 @@
     "chain": "זול סטוק",
     "name": "זול סטוק קרית ים",
     "city": "קרית ים",
-    "address": "",
+    "address": "משה שרת 4, קרית ים",
     "phone": "",
     "region": "צפון",
     "day": "א",
@@ -933,7 +934,8 @@
     "opening": "08:00",
     "pallets": 0,
     "verified": false,
-    "note": "קרית ים - ראשון - צפון"
+    "note": "קרית ים - ראשון - צפון",
+    "addressSource": "אתר רשמי: https://zolstock.co.il/צור-קשר/"
   },
   {
     "id": "b-042",
@@ -957,7 +959,7 @@
     "chain": "זול סטוק",
     "name": "זול סטוק קרית מוצקין",
     "city": "קרית מוצקין",
-    "address": "",
+    "address": "שדרות ירושלים 1, קרית מוצקין",
     "phone": "",
     "region": "צפון",
     "day": "א",
@@ -966,7 +968,8 @@
     "opening": "08:00",
     "pallets": 0,
     "verified": false,
-    "note": "קרית מוצקין - ראשון - צפון"
+    "note": "קרית מוצקין - ראשון - צפון",
+    "addressSource": "אתר רשמי: https://zolstock.co.il/צור-קשר/"
   },
   {
     "id": "b-046",

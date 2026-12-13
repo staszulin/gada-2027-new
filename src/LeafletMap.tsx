@@ -52,6 +52,9 @@ export default function LeafletMap({
     layerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
     return () => {
+      // stop any pan/zoom still running, so no Leaflet timer fires on a removed map
+      map.stop();
+      map.off();
       map.remove();
       mapRef.current = null;
       layerRef.current = null;
@@ -90,7 +93,8 @@ export default function LeafletMap({
     if (showLine && latlngs.length > 1) {
       L.polyline([...latlngs, HOME], { color: '#d4af37', weight: 4, opacity: 0.9 }).addTo(layer);
     }
-    map.fitBounds(L.latLngBounds(latlngs), { padding: [30, 30], maxZoom: 12 });
+    // no animation: an animated zoom left running when the screen changes throws inside Leaflet
+    map.fitBounds(L.latLngBounds(latlngs), { padding: [30, 30], maxZoom: 12, animate: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sig, showLine]);
 

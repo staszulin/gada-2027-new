@@ -6048,7 +6048,7 @@
     "opening": "08:00",
     "pallets": 0,
     "verified": false,
-    "note": "נוסף ממאגר ישן — לבדוק שהסניף קיים",
+    "note": "נוסף ממאגר ישן — לבדוק שהסניף קיים — זהות הסניף הישן אינה חד משמעית; אין לשייך אוטומטית לעזריאלי",
     "earlyDropoff": false,
     "requiresEuroPallet": false,
     "needsMerchandiser": false,
@@ -11343,7 +11343,7 @@
     "chain": "הסטוק",
     "name": "הסטוק סניף מודיעין - עינב",
     "city": "מודיעין-מכבים-רעות",
-    "address": "קניון עזריאלי מודיעין",
+    "address": "מרכז עינב, מתחם רמי לוי, מודיעין",
     "phone": "",
     "region": "שרון ומרכז",
     "day": "ה",
@@ -11360,7 +11360,7 @@
     "returnsNote": "",
     "activeToday": false,
     "delivered": false,
-    "addressSource": "קובץ אקסל שהעלית"
+    "addressSource": "https://kbeauty.hastok-sale.com/branches.html"
   },
   {
     "id": "b-546",
@@ -14937,5 +14937,29 @@
     "activeToday": false,
     "delivered": false,
     "addressSource": "קובץ אקסל שהעלית"
+  },
+  {
+    "id": "b-hastok-modiin-azrieli",
+    "chain": "הסטוק",
+    "name": "הסטוק מודיעין - עזריאלי",
+    "city": "מודיעין-מכבים-רעות",
+    "address": "ערער 17, מרכז עזריאלי, מודיעין",
+    "phone": "",
+    "region": "שרון ומרכז",
+    "day": "ה",
+    "dayLabel": "חמישי",
+    "priority": 50,
+    "opening": "09:00",
+    "pallets": 0,
+    "verified": false,
+    "note": "כניסת ספקים ושעות מחסן טרם אומתו",
+    "earlyDropoff": false,
+    "requiresEuroPallet": false,
+    "needsMerchandiser": false,
+    "hasReturns": false,
+    "returnsNote": "",
+    "activeToday": false,
+    "delivered": false,
+    "addressSource": "https://kbeauty.hastok-sale.com/branches.html ; https://modiinapp.com/he/page/7570/"
   }
 ]

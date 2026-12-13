@@ -1038,7 +1038,7 @@ function normalizeOrderRemote(r: Record<string, unknown>, i: number): WeeklyOrde
 function makeSyncCode(): string {
   const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
   let out = 'gada-';
-  const arr = new Uint32Array(10);
+  const arr = new Uint32Array(26);
   crypto.getRandomValues(arr);
   arr.forEach((n) => {
     out += chars[n % chars.length];
@@ -1440,7 +1440,8 @@ function MainApp() {
   //   sync never downloads it); the last 14 are kept.
   const [syncCode, setSyncCode] = useState<string>(() => {
     try {
-      return localStorage.getItem(SYNC_CODE_KEY) || '';
+      const stored = localStorage.getItem(SYNC_CODE_KEY) || '';
+      return /^[a-z0-9-]{8,128}$/.test(stored) ? stored : '';
     } catch {
       return '';
     }
@@ -1999,7 +2000,8 @@ function MainApp() {
   }, [branches, weeklyOrders, contractorDaysSet, syncCode]);
 
   function connectSync(code: string) {
-    const c = code.trim().toLowerCase().replace(/[^a-z0-9\-]/g, '');
+    const c = code.trim().toLowerCase();
+    if (!/^[a-z0-9-]{8,128}$/.test(c)) { setSyncMsg('קוד לא תקין: 8 עד 128 תווים באנגלית, מספרים ומקפים בלבד.'); return; }
     if (c.length < 8) {
       setSyncMsg('הקוד קצר מדי. לפחות 8 תווים באנגלית או מספרים, או לחץ "צור קוד חדש".');
       return;
@@ -5208,7 +5210,7 @@ function MainApp() {
             {syncCode ? (
               <>
                 <div className="sync-code">
-                  קוד סנכרון: <b dir="ltr">{syncCode}</b>
+                  קוד סנכרון: <b dir="ltr">••••{syncCode.slice(-4)}</b>
                 </div>
                 <div className="sync-state">
                   מצב: {syncStatus === 'ok' ? '🟢 מסונכרן' : syncStatus === 'connecting' ? '🟡 מתחבר' : '🔴 שגיאה'}
@@ -5234,6 +5236,9 @@ function MainApp() {
               <>
                 <input
                   dir="ltr"
+                  type="password"
+                  autoComplete="off"
+                  spellCheck={false}
                   value={syncInput}
                   onChange={(e) => setSyncInput(e.target.value)}
                   placeholder="הקלד קוד קיים, או צור חדש"

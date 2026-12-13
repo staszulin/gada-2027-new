@@ -677,6 +677,25 @@ function buildWazeLinkForBranch(b: Branch): string {
   return `https://waze.com/ul?q=${encodeURIComponent(getBranchQuery(b))}&navigate=yes`;
 }
 
+// On a phone, open the Waze app itself. The web link (waze.com/ul) goes through the browser and,
+// when Waze was closed, Waze starts without the address (it only worked on the second tap).
+// If Waze does not open (not installed), fall back to the web link.
+function openWaze(e: React.MouseEvent, b: Branch) {
+  if (!/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) return; // computer: normal link
+  e.preventDefault();
+  const q = encodeURIComponent(getBranchQuery(b));
+  let left = false;
+  const onHide = () => {
+    if (document.visibilityState === 'hidden') left = true;
+  };
+  document.addEventListener('visibilitychange', onHide);
+  window.location.href = `waze://?q=${q}&navigate=yes`;
+  window.setTimeout(() => {
+    document.removeEventListener('visibilitychange', onHide);
+    if (!left && document.visibilityState === 'visible') window.location.href = buildWazeLinkForBranch(b);
+  }, 1800);
+}
+
 // Open WhatsApp with a ready message. On a phone go straight to the WhatsApp app (a long Hebrew
 // message is too long for the wa.me web page); on a computer use WhatsApp Web.
 function openWhatsApp(text: string) {
@@ -4639,7 +4658,7 @@ function MainApp() {
                               <div className="returns-box">🔄 <b>החזרות:</b> {b.returnsNote}</div>
                             )}
                             <div className="stop-actions">
-                              <a className="btn btn-gold btn-sm" href={buildWazeLinkForBranch(b)} target="_blank" rel="noreferrer">Waze</a>
+                              <a className="btn btn-gold btn-sm" href={buildWazeLinkForBranch(b)} onClick={(e) => openWaze(e, b)} target="_blank" rel="noreferrer">Waze</a>
                               <a className="btn btn-sm" href={buildGoogleMapsLinkForBranch(b)} target="_blank" rel="noreferrer">Maps</a>
                               <button type="button" className={`btn btn-sm ${b.hasReturns ? 'btn-returns' : ''}`} onClick={() => toggleBranchFlag(b.id, 'hasReturns')}>
                                 {b.hasReturns ? '🔄 החזרות: כן' : '+ החזרות'}
@@ -4675,7 +4694,7 @@ function MainApp() {
                   <small>📦 {totalPalletsInRoute} משטחים</small>
                 </div>
                 {nextNavStop && (
-                  <a className="btn btn-gold" href={buildWazeLinkForBranch(nextNavStop)} target="_blank" rel="noreferrer">
+                  <a className="btn btn-gold" href={buildWazeLinkForBranch(nextNavStop)} onClick={(e) => openWaze(e, nextNavStop)} target="_blank" rel="noreferrer">
                     🧭 Waze
                   </a>
                 )}
@@ -4920,10 +4939,24 @@ function MainApp() {
                               {st.hasReturns ? ' • 🔄 החזרות' : ''}
                             </small>
                           </span>
-                          <a className="btn btn-xs" href={buildWazeLinkForBranch(st.branch)} target="_blank" rel="noreferrer">
+                          <a className="btn btn-xs" href={buildWazeLinkForBranch(st.branch)} onClick={(e) => openWaze(e, st.branch)} target="_blank" rel="noreferrer">
                             Waze
                           </a>
                         </div>
+                        {(() => {
+                          const notes = [
+                            st.branch.note?.trim(),
+                            ...st.orders.map((o) => o.orderNote?.trim()),
+                            st.hasReturns ? `החזרות${st.branch.returnsNote || st.orders.find((o) => o.returnsNote)?.returnsNote ? `: ${st.branch.returnsNote || st.orders.find((o) => o.returnsNote)?.returnsNote}` : ''}` : '',
+                          ].filter((x, i, a): x is string => Boolean(x) && a.indexOf(x) === i);
+                          return notes.length > 0 ? (
+                            <div className="drv-notes">
+                              {notes.map((n) => (
+                                <div key={n}>⚠️ {n}</div>
+                              ))}
+                            </div>
+                          ) : null;
+                        })()}
                         {st.status === 'open' && failPickId !== st.branch.id && (
                           <div className="drv-actions">
                             <button type="button" className="btn drv-ok" onClick={() => setStopStatus(st.branch.id, 'done')}>

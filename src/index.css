@@ -525,3 +525,5 @@ input[type='time'] { text-align: right; }
 .ph-img img { max-width: 100%; max-height: 64vh; object-fit: contain; display: block; }
 .ph-actions { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
 .ph-toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 2200; background: #1b1b22; color: #f5d77a; border: 1px solid rgba(212,175,55,.45); padding: 10px 16px; border-radius: 999px; font-size: 14px; box-shadow: 0 8px 24px rgba(0,0,0,.5); max-width: 92vw; text-align: center; }
+.drv-notes { margin: 8px 0 2px; padding: 8px 10px; border-radius: 10px; background: rgba(239,68,68,.12); border: 1px solid rgba(239,68,68,.55); color: #ff6b6b; font-weight: 700; font-size: 14px; line-height: 1.45; }
+.drv-notes div + div { margin-top: 3px; }

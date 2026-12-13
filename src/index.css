@@ -550,3 +550,4 @@ input[type='time'] { text-align: right; }
 .address-issues b { display: block; color: #fde68a; }
 .drv-notes { margin: 8px 0 2px; padding: 8px 10px; border-radius: 10px; background: rgba(239,68,68,.12); border: 1px solid rgba(239,68,68,.55); color: #ff6b6b; font-weight: 700; font-size: 14px; line-height: 1.45; }
 .drv-notes div + div { margin-top: 3px; }
+.tl-notes { margin-top: 6px; color: #ff6b6b; font-weight: 700; font-size: 13px; line-height: 1.4; }

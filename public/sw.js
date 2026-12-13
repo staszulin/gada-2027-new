@@ -1,7 +1,7 @@
 // Gada Route service worker: lets the app install and open without a connection.
 // Pages load fresh from the network first; the saved copy is only a fallback.
 // Firebase sync, maps and fonts are never cached here.
-const CACHE = 'gada-route-v3';
+const CACHE = 'gada-route-v4';
 const SHELL = ['/', '/manifest.webmanifest', '/icons/gl-icon-192.png', '/icons/gl-icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -27,8 +27,11 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(req)
         .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put('/', copy));
+          // keep only a real page as the offline copy (not an error or a Wi-Fi login page)
+          if (res.ok && res.type === 'basic') {
+            const copy = res.clone();
+            caches.open(CACHE).then((c) => c.put('/', copy));
+          }
           return res;
         })
         .catch(() => caches.match('/').then((r) => r || Response.error()))
@@ -36,8 +39,24 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // icons keep their name when they change: network first, saved copy offline
+  if (url.pathname.startsWith('/icons/')) {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE).then((c) => c.put(req, copy));
+          }
+          return res;
+        })
+        .catch(() => caches.match(req).then((r) => r || Response.error()))
+    );
+    return;
+  }
+
   // built files have a hash in their name, so a saved copy never goes stale
-  if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/')) {
+  if (url.pathname.startsWith('/assets/')) {
     event.respondWith(
       caches.match(req).then(
         (hit) =>

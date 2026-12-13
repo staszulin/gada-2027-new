@@ -1,3 +1,4 @@
+import { belongsToDispatch, canChangeLoading } from './dispatchScope';
 import React, { Component, Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import branchesData from './branches.json';
 import { evaluate, optimizeRoute, readyAt, type Leg, type LegFn } from './routeOptimizer';
@@ -2713,7 +2714,7 @@ function MainApp() {
     const at = nowHHMM();
     setWeeklyOrders((prev) =>
       prev.map((o) =>
-        o.branchId === branchId && o.day === selectedDay && truckOf(o) === selectedTruck && !o.cheetah && !o.jerHold
+        belongsToDispatch(o, branchId, selectedDay, selectedTruck)
           ? {
               ...o,
               status: status || undefined,
@@ -2730,7 +2731,7 @@ function MainApp() {
 
   function toggleLoaded(branchId: string, value: boolean) {
     setWeeklyOrders((prev) =>
-      prev.map((o) => (o.branchId === branchId && o.day === selectedDay && truckOf(o) === selectedTruck && !o.cheetah && !o.jerHold && !o.status && !o.delivered ? { ...o, loaded: value || undefined } : o))
+      prev.map((o) => (canChangeLoading(o, branchId, selectedDay, selectedTruck) ? { ...o, loaded: value || undefined } : o))
     );
   }
 

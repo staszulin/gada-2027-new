@@ -1,5 +1,6 @@
 import { useState } from 'react';
-type Stop = {name:string; address:string; eta:string; wait:number; euro:boolean; merch:boolean};
+import { sharedDestinations, isReadinessQuestion } from './copilotAudit';
+type Stop = {name:string; city:string; address:string; eta:string; wait:number; euro:boolean; merch:boolean};
 type Props = {day:string; truck:string; pallets:number; km:number; stops:Stop[]; returns:number; nextDay:boolean};
 export default function DispatchCopilot(p:Props) {
  const [question,setQuestion]=useState('סיכום לפני יציאה');
@@ -22,12 +23,11 @@ export default function DispatchCopilot(p:Props) {
  {match:/וואטסאפ|הודעה/,lines:merch.length?['טיוטה לבדיקה לפני שליחה:', 'שלום, זמני ההגעה המשוערים לחלוקה:',...merch.map(s=>s.name+' — '+s.eta),'הזמנים משוערים ועשויים להשתנות. יש לאמת נמען לפני שליחה.']:['אין דרישות סדרן במסלול הנבחר.']},
  {match:/כתובת|כתובות/,lines:missing.length?['כתובות חסרות:',...missing.map(s=>s.name),'יש להשלים ולאמת לפני יציאה.']:['אין כתובות ריקות במסלול. אין בכך אימות שהכתובות נכונות.']}
  ];
- const key=(s:Stop)=>s.address.trim().replace(/[\s,.'״׳-]+/g,'');
- const duplicates=p.stops.filter(s=>key(s)&&p.stops.some(t=>t!==s&&t.name!==s.name&&key(t)===key(s)));
- const audit=[...summary,...duplicates.map(s=>'יעד משותף לבדיקה: '+s.name+' — '+s.address),...waits.map(s=>'המתנה: '+s.name+' — '+s.wait+' דקות'),...merch.map(s=>'לתאם סדרן: '+s.name+' — '+s.eta),...euro.map(s=>'לוודא יורו: '+s.name),'יש לאמת כניסות ספקים ושעות קבלה לפני יציאה.'];
+ const duplicates=sharedDestinations(p.stops);
+ const audit=[...summary,...duplicates.map(s=>'יעד ניווט משותף לבדיקה: '+s.name+' — '+s.address+', '+s.city),...waits.map(s=>'המתנה: '+s.name+' — '+s.wait+' דקות'),...merch.map(s=>'לתאם סדרן: '+s.name+' — '+s.eta),...euro.map(s=>'לוודא יורו: '+s.name),'יש לאמת כניסות ספקים ושעות קבלה לפני יציאה.'];
  const matchedRules=rules.filter(x=>x.match.test(q));
  let answer=summary;
- if(/בדיקת מוכנות|לפני יציאה|סיכונים/.test(q)) answer=audit;
+ if(isReadinessQuestion(q)) answer=audit;
  else if(matchedRules.length) answer=Array.from(new Set(matchedRules.flatMap(rule=>rule.lines)));
  else if(/סדרן|סדרנים/.test(q)) answer=merch.length?merch.map(s=>s.name+' — '+s.eta+' (משוער)'):['אין תחנות עם דרישת סדרן בקו הנבחר.'];
  else if(/יורו/.test(q)) answer=euro.length?euro.map(s=>s.name):['אין דרישת יורו בקו הנבחר.'];

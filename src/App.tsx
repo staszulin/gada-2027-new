@@ -36,6 +36,8 @@ export type Branch = {
   arriveFrom?: string;
   // routing only: the neighbourhood the truck drives to (see routePlace)
   place?: string;
+  // routing only: the notes written on this day's orders for the stop
+  orderNotes?: string[];
 };
 
 export type TruckId = 'main' | 'contractor';
@@ -110,7 +112,7 @@ const JER_ROUTE_RANK: Record<string, number> = {
   'b-547': 6, // הסטוק מבשרת ציון
   'b-292': 7, // ביג סטוק מבשרת ציון
 };
-const JER_FACTS_KEY = 'gada_jer_facts_v1';
+const JER_FACTS_KEY = 'gada_jer_facts_v2';
 const ORDERS_STORAGE_KEY = 'gada_weekly_orders_v5';
 
 const DAYS_LIST: DayCode[] = ['א', 'ב', 'ג', 'ד', 'ה'];
@@ -385,6 +387,11 @@ function routePlace(b: { name: string; city: string; address?: string }): string
     if (r.words.some((w) => (b.address || '').includes(w) || city.includes(w))) return r.place;
   }
   return city;
+}
+
+// imported branches carry a label like "בני ברק - שני - מרכז" in the note field: not a note for the driver
+function isAutoNote(n: string): boolean {
+  return /^[^-]+( - [^-]+){1,2}$/.test(n.trim()) && /ראשון|שני|שלישי|רביעי|חמישי/.test(n);
 }
 
 // where the truck goes for a stop: its neighbourhood when known, else its city
@@ -766,7 +773,7 @@ function buildSmartRoute(
   const jerRanked = first
     ? []
     : candidates
-        .filter((b) => JER_ROUTE_RANK[b.id] !== undefined)
+        .filter((b) => JER_ROUTE_RANK[b.id] !== undefined && b.id !== customEndId)
         .sort((a, b) => JER_ROUTE_RANK[a.id] - JER_ROUTE_RANK[b.id]);
   if (!first && jerRanked.length > 0) {
     first = jerRanked.shift()!;
@@ -932,7 +939,20 @@ function SchematicMap({ points, showLine }: { points: MapPoint[]; showLine: bool
 }
 
 
-const LeafletMap = lazy(() => import('./LeafletMap'));
+// if the map code cannot be loaded (no signal right after an update), show the simple map
+// instead of crashing the whole app
+function MapLoadFailed({ onFail }: { onFail: () => void }) {
+  useEffect(() => {
+    onFail();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return null;
+}
+const LeafletMap = lazy(() =>
+  import('./LeafletMap').catch(() => ({
+    default: (props: { onFail: () => void }) => <MapLoadFailed onFail={props.onFail} />,
+  })) as Promise<{ default: React.ComponentType<any> }>
+);
 
 function RouteMap({ points, showLine }: { points: MapPoint[]; showLine: boolean }) {
   const [failed, setFailed] = useState<boolean>(false);
@@ -1001,12 +1021,20 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
               window.setTimeout(() => {
                 localStorage.removeItem(BRANCHES_STORAGE_KEY);
                 localStorage.removeItem(ORDERS_STORAGE_KEY);
+                // without the base the reload takes everything from the cloud (and deletes nothing there)
+                localStorage.removeItem(SYNC_BASE_KEY);
                 window.location.reload();
               }, 800);
             }}
             style={{ background: '#d4af37', padding: '10px 16px', border: 'none', borderRadius: 8, fontWeight: 800 }}
           >
             אפס זיכרון וטען מחדש
+          </button>
+          <button
+            onClick={() => window.location.reload()}
+            style={{ marginInlineStart: 8, background: '#eee', padding: '10px 16px', border: 'none', borderRadius: 8, fontWeight: 800 }}
+          >
+            🔄 רק טען מחדש
           </button>
         </div>
       );
@@ -1405,8 +1433,19 @@ function MainApp() {
   const [quickEarly, setQuickEarly] = useState(false);
   // orders on the board; Jerusalem orders waiting for their special run are kept apart
   // orders that go on a truck; Jerusalem orders waiting for their run and Cheetah shipments are kept apart
-  const dayOrders = useMemo(() => weeklyOrders.filter((o) => !o.jerHold && !o.cheetah), [weeklyOrders]);
-  const cheetahOrders = useMemo(() => weeklyOrders.filter((o) => o.cheetah), [weeklyOrders]);
+  // an order postponed to a date after this week waits; it joins its day when that week comes
+  const weekEndIso = useMemo(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + (6 - d.getDay())); // this week's Saturday
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }, []);
+  const isLaterWeek = (o: WeeklyOrder) => Boolean(o.dueDate && o.dueDate > weekEndIso);
+  const laterOrders = useMemo(() => weeklyOrders.filter((o) => !o.jerHold && isLaterWeek(o)), [weeklyOrders, weekEndIso]);
+  const dayOrders = useMemo(
+    () => weeklyOrders.filter((o) => !o.jerHold && !o.cheetah && !isLaterWeek(o)),
+    [weeklyOrders, weekEndIso]
+  );
+  const cheetahOrders = useMemo(() => weeklyOrders.filter((o) => o.cheetah && !isLaterWeek(o)), [weeklyOrders, weekEndIso]);
   const [weekView, setWeekView] = useState<'board' | 'table'>('board');
   const [quickCheetah, setQuickCheetah] = useState(false);
   const [editingOrderId, setEditingOrderId] = useState<string>('');
@@ -1437,7 +1476,23 @@ function MainApp() {
   const [lastAssignedMsg, setLastAssignedMsg] = useState('');
   const [lastAdded, setLastAdded] = useState<{ orderId: string; branchId: string } | null>(null);
 
-  const [departureByTruck, setDepartureByTruck] = useState<Record<TruckId, string>>({ main: '04:30', contractor: '04:30' });
+  const [departureByTruck, setDepartureByTruck] = useState<Record<TruckId, string>>(() => {
+    try {
+      const x = JSON.parse(localStorage.getItem('gada_departure_v1') || 'null');
+      const ok = (v: unknown) => typeof v === 'string' && /^\d{1,2}:\d{2}$/.test(v);
+      if (x && ok(x.main) && ok(x.contractor)) return { main: x.main, contractor: x.contractor };
+    } catch {
+      // ignore
+    }
+    return { main: '04:30', contractor: '04:30' };
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('gada_departure_v1', JSON.stringify(departureByTruck));
+    } catch {
+      // ignore
+    }
+  }, [departureByTruck]);
   const [onlyActiveToday, setOnlyActiveToday] = useState<boolean>(true);
   const [customStartId, setCustomStartId] = useState<string>('');
   const [customEndId, setCustomEndId] = useState<string>('');
@@ -1547,24 +1602,55 @@ function MainApp() {
 
   function saveSyncBase(code: string) {
     try {
-      localStorage.setItem(SYNC_BASE_KEY, JSON.stringify({ code, o: remoteO.current }));
+      localStorage.setItem(SYNC_BASE_KEY, JSON.stringify({ code, o: remoteO.current, b: remoteB.current }));
     } catch {
       // ignore: only affects merging work done offline
     }
   }
 
-  function loadSyncBase(code: string): Record<string, string> | null {
+  // what this phone last agreed with the cloud: orders (o) and branches (b, missing in older saves)
+  function loadSyncBase(code: string): { o: Record<string, string>; b: Record<string, string> | null } | null {
     try {
       const raw = localStorage.getItem(SYNC_BASE_KEY);
       if (!raw) return null;
       const parsed = JSON.parse(raw);
       if (parsed && parsed.code === code && parsed.o && typeof parsed.o === 'object') {
-        return parsed.o as Record<string, string>;
+        return {
+          o: parsed.o as Record<string, string>,
+          b: parsed.b && typeof parsed.b === 'object' ? (parsed.b as Record<string, string>) : null,
+        };
       }
     } catch {
       // ignore
     }
     return null;
+  }
+
+  // apply the fields this phone changed since the base onto the cloud copy
+  function mergeOfflineEdits<T extends { id: string }>(
+    cloudList: T[],
+    localMap: Record<string, string>,
+    baseMap: Record<string, string>,
+    cloudMap: Record<string, string>
+  ): { list: T[]; edits: number } {
+    let list = cloudList.slice();
+    let edits = 0;
+    Object.entries(localMap).forEach(([k, raw]) => {
+      if (!(k in baseMap) || baseMap[k] === raw || !(k in cloudMap)) return;
+      const d = fieldDiff(baseMap[k], raw);
+      if (Object.keys(d).length === 0) return;
+      list = list.map((x) => {
+        if (fbKey(x.id) !== k) return x;
+        const merged: Record<string, unknown> = { ...x };
+        Object.entries(d).forEach(([f, val]) => {
+          if (val === null) delete merged[f];
+          else merged[f] = val;
+        });
+        return merged as T;
+      });
+      edits++;
+    });
+    return { list, edits };
   }
 
   // read what the cloud holds; skip half-written leftovers (for example an order that was deleted on one
@@ -1754,6 +1840,7 @@ function MainApp() {
       }
       lastBv.current = meta.bv;
       lastFullB.current = now;
+      saveSyncBase(code);
     }
     await removeJunk(code, bJunk, oJunk);
     markSyncOk();
@@ -1810,7 +1897,10 @@ function MainApp() {
       const ro = cleanRemoteOrders(data.o);
       const cloudB = snapshotMaps(rb.list, []).b;
       const cloudO = snapshotMaps([], ro.list).o;
-      const base = loadSyncBase(code);
+      const syncBase = loadSyncBase(code);
+      // an empty order list on a phone that was synced is lost storage, not "deleted everything"
+      const base = syncBase && (local.weeklyOrders.length > 0 || Object.keys(syncBase.o).length === 0) ? syncBase.o : null;
+      const baseB = syncBase ? syncBase.b : null;
       const localMaps = snapshotMaps(local.branches, local.weeklyOrders);
 
       // what this phone did that the cloud has not seen yet
@@ -1825,22 +1915,11 @@ function MainApp() {
               nextOrders.push(JSON.parse(raw) as WeeklyOrder);
               addedOrders++;
             }
-          } else if (base[k] !== raw && k in cloudO) {
-            const d = fieldDiff(base[k], raw);
-            if (Object.keys(d).length > 0) {
-              nextOrders = nextOrders.map((o) => {
-                if (fbKey(o.id) !== k) return o;
-                const merged: Record<string, unknown> = { ...o };
-                Object.entries(d).forEach(([f, val]) => {
-                  if (val === null) delete merged[f];
-                  else merged[f] = val;
-                });
-                return merged as WeeklyOrder;
-              });
-              keptEdits++;
-            }
           }
         });
+        const mo = mergeOfflineEdits(nextOrders, localMaps.o, base, cloudO);
+        nextOrders = mo.list;
+        keptEdits += mo.edits;
         // deleted on this phone while offline
         Object.keys(base).forEach((k) => {
           if (!(k in localMaps.o) && k in cloudO) {
@@ -1859,13 +1938,28 @@ function MainApp() {
 
       let nextBranches = rb.list.length > 0 ? rb.list.slice() : local.branches;
       let addedBranches = 0;
-      if (rb.list.length > 0 && (base || freshConnect.current)) {
+      if (rb.list.length > 0 && (syncBase || freshConnect.current)) {
         local.branches.forEach((b) => {
-          if (isUserBranchId(b.id) && !(fbKey(b.id) in cloudB)) {
+          const k = fbKey(b.id);
+          // a branch made here and never seen by the cloud; one that is in the base but gone from
+          // the cloud was deleted on another phone and must not come back
+          if (isUserBranchId(b.id) && !(k in cloudB) && !(baseB && k in baseB)) {
             nextBranches.push(b);
             addedBranches++;
           }
         });
+        if (baseB) {
+          // branch edits made here while offline (or just before the sync connected)
+          const mb = mergeOfflineEdits(nextBranches, localMaps.b, baseB, cloudB);
+          nextBranches = mb.list;
+          keptEdits += mb.edits;
+          // deleted here while offline
+          Object.keys(baseB).forEach((k) => {
+            if (!(k in localMaps.b) && k in cloudB && local.branches.length > 0) {
+              nextBranches = nextBranches.filter((b) => fbKey(b.id) !== k);
+            }
+          });
+        }
       }
 
       remoteB.current = rb.list.length > 0 ? cloudB : {};
@@ -1946,13 +2040,11 @@ function MainApp() {
     const keys = await listCloudBackups(code);
     const old = keys.slice(0, Math.max(0, keys.length - BACKUP_KEEP));
     if (old.length === 0) return;
-    const patch: Record<string, null> = {};
-    old.forEach((k) => (patch[k] = null));
-    await fetch(`${FB_URL}/${code}__backups.json`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(patch),
-    });
+    // one by one: the rules refuse deleting a backup that is not old enough, and one refusal
+    // must not block deleting the others
+    for (const k of old) {
+      await fetch(`${FB_URL}/${code}__backups/${k}.json`, { method: 'DELETE' }).catch(() => undefined);
+    }
   }
 
   async function showCloudBackups() {
@@ -2075,7 +2167,16 @@ function MainApp() {
     } catch {
       // ignore
     }
-    freshConnect.current = true;
+    // a phone that already worked with another code holds that code's data: joining here takes
+    // this code's data from the cloud and does not upload the other code's orders and branches
+    let otherCode = false;
+    try {
+      const prev = JSON.parse(localStorage.getItem(SYNC_BASE_KEY) || 'null');
+      otherCode = Boolean(prev && prev.code && prev.code !== c);
+    } catch {
+      // ignore
+    }
+    freshConnect.current = !otherCode;
     setSyncMsg('');
     setSyncCode(c);
   }
@@ -2125,6 +2226,10 @@ function MainApp() {
 
     const updatedBranches = [...branches];
     const newOrdersToAdd: WeeklyOrder[] = [];
+    // same rules as quick add: 10 stops per truck, contractor truck, the other center day,
+    // Jerusalem orders wait for the Jerusalem run. Returns belong to this order only.
+    const batch = new Map<string, Set<string>>();
+    const contractorDaysNeeded = new Set<DayCode>();
 
     waValidLines.forEach((item, index) => {
       let targetBranch = item.matchedBranch;
@@ -2132,13 +2237,7 @@ function MainApp() {
       if (targetBranch) {
         const idx = updatedBranches.findIndex((b) => b.id === targetBranch!.id);
         if (idx >= 0) {
-          updatedBranches[idx] = {
-            ...updatedBranches[idx],
-            activeToday: true,
-            pallets: item.pallets,
-            hasReturns: item.hasReturns ? true : updatedBranches[idx].hasReturns,
-            returnsNote: item.returnsNote || updatedBranches[idx].returnsNote,
-          };
+          updatedBranches[idx] = { ...updatedBranches[idx], activeToday: true };
           targetBranch = updatedBranches[idx];
         }
       } else {
@@ -2167,8 +2266,8 @@ function MainApp() {
           earlyDropoff: false,
           requiresEuroPallet: false,
           needsMerchandiser: false,
-          hasReturns: item.hasReturns,
-          returnsNote: item.returnsNote,
+          hasReturns: false,
+          returnsNote: '',
           activeToday: true,
           delivered: false,
         };
@@ -2176,22 +2275,40 @@ function MainApp() {
         targetBranch = created;
       }
 
+      const holdJer = zoneOfBranch(targetBranch) === 'jer';
+      let day = safeDayFor(targetBranch, item.day);
+      let truck: TruckId = 'main';
+      if (!holdJer) {
+        const slot = slotFor(targetBranch, 'main', batch);
+        day = slot.day;
+        truck = slot.truck;
+        const key = `${day}|${truck}`;
+        if (!batch.has(key)) batch.set(key, new Set());
+        batch.get(key)!.add(targetBranch.id);
+        if (truck === 'contractor') contractorDaysNeeded.add(day);
+      }
+
       newOrdersToAdd.push({
         id: `ord-wa-${Date.now()}-${index}`,
         branchId: targetBranch.id,
         branchName: targetBranch.name,
         city: targetBranch.city,
-        day: safeDayFor(targetBranch, item.day),
+        day,
         pallets: item.pallets,
         hasReturns: item.hasReturns,
         returnsNote: item.returnsNote,
         orderNote: '',
         delivered: false,
+        truck: truck === 'contractor' ? 'contractor' : undefined,
+        jerHold: holdJer || undefined,
       });
     });
 
     setBranches(updatedBranches);
     setWeeklyOrders((prev) => [...newOrdersToAdd, ...prev]);
+    if (contractorDaysNeeded.size > 0) {
+      setContractorDaysSet((prev) => [...new Set([...prev, ...contractorDaysNeeded])]);
+    }
     setLastAssignedMsg(
       `✅ נקלטו ושובצו ${newOrdersToAdd.length} הזמנות מהוואטסאפ אוטומטית לטבלת ראשון–חמישי!`
     );
@@ -2317,10 +2434,20 @@ function MainApp() {
   // Region day first. On that day the order goes to the chosen truck; if the main truck is
   // full and the day has a contractor truck with room, it goes there. A center order moves
   // to the other center day only when neither truck on the first day has room.
-  function slotFor(b: Pick<Branch, 'id' | 'city' | 'zone' | 'day'>, want: TruckId = quickTruck): { day: DayCode; truck: TruckId } {
+  // `batch`: stops already placed by the same import (day|truck -> branch ids), not yet in state
+  function slotFor(
+    b: Pick<Branch, 'id' | 'city' | 'zone' | 'day'>,
+    want: TruckId = quickTruck,
+    batch?: Map<string, Set<string>>
+  ): { day: DayCode; truck: TruckId } {
+    const inBatch = (d: DayCode, t: TruckId) => batch?.get(`${d}|${t}`) || new Set<string>();
     const isNewStop = (d: DayCode, t: TruckId) =>
+      !inBatch(d, t).has(b.id) &&
       !dayOrders.some((o) => o.day === d && truckOf(o) === t && o.branchId === b.id && !o.delivered && !o.status);
-    const load = (d: DayCode, t: TruckId) => stopsByDayTruck(d, t) + (isNewStop(d, t) ? 1 : 0);
+    const load = (d: DayCode, t: TruckId) =>
+      stopsByDayTruck(d, t) +
+      [...inBatch(d, t)].filter((id) => !dayOrders.some((o) => o.day === d && truckOf(o) === t && o.branchId === id && !o.delivered && !o.status)).length +
+      (isNewStop(d, t) ? 1 : 0);
     const pick = (d: DayCode): TruckId | null => {
       if (want === 'contractor') return load(d, 'contractor') <= DAY_STOP_LIMIT ? 'contractor' : null;
       if (load(d, 'main') <= DAY_STOP_LIMIT) return 'main';
@@ -2581,8 +2708,11 @@ function MainApp() {
     handleDayChange(day);
   }
 
-  // Stas's facts about the Jerusalem branches (Dec 11), applied once on this device
+  // Stas's facts about the Jerusalem branches (Dec 11), applied once on this device.
+  // With a sync code it waits for the first sync, so it lands on the cloud copy and is pushed
+  // (before, the first sync replaced it with the cloud branches and it was lost).
   useEffect(() => {
+    if (syncCode && syncStatus !== 'ok') return;
     try {
       if (localStorage.getItem(JER_FACTS_KEY)) return;
       localStorage.setItem(JER_FACTS_KEY, '1');
@@ -2603,7 +2733,7 @@ function MainApp() {
       })
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [syncCode, syncStatus]);
 
   function removeWeeklyOrder(orderId: string, branchId: string) {
     const otherOrders = weeklyOrders.filter((o) => o.id !== orderId && o.branchId === branchId);
@@ -2646,6 +2776,11 @@ function MainApp() {
     const dow = d.getDay();
     if (dow === 5 || dow === 6) {
       setPostponeErr('שישי ושבת אינם ימי חלוקה, בחר תאריך מיום ראשון עד חמישי');
+      return;
+    }
+    const todayIso = new Date().toISOString().slice(0, 10);
+    if (postponeDate < todayIso) {
+      setPostponeErr('התאריך כבר עבר, בחר תאריך מהיום והלאה');
       return;
     }
     const map: Record<number, DayCode> = { 0: 'א', 1: 'ב', 2: 'ג', 3: 'ד', 4: 'ה' };
@@ -2698,8 +2833,12 @@ function MainApp() {
       const data = await compressPhoto(file);
       const key = newPhotoKey();
       await photoLocalPut(key, data);
+      // the old picture goes away only if no other order still shows it
       const oldKeys = new Set(
-        weeklyOrders.filter((o) => target.orderIds.includes(o.id) && o.photo).map((o) => o.photo as string)
+        weeklyOrders
+          .filter((o) => target.orderIds.includes(o.id) && o.photo)
+          .map((o) => o.photo as string)
+          .filter((k) => !weeklyOrders.some((o) => !target.orderIds.includes(o.id) && o.photo === k))
       );
       setWeeklyOrders((prev) => prev.map((o) => (target.orderIds.includes(o.id) ? { ...o, photo: key } : o)));
       if (photoView) setPhotoView({ ...photoView, key });
@@ -2724,9 +2863,12 @@ function MainApp() {
 
   function deletePhoto(key: string, orderIds: string[]) {
     setWeeklyOrders((prev) => prev.map((o) => (orderIds.includes(o.id) && o.photo === key ? { ...o, photo: undefined } : o)));
-    photoLocalPut(key, null);
-    photoPendingSet(photoPendingList().filter((k) => k !== key));
-    if (syncCode) photoCloudPut(syncCode, key, null);
+    const stillUsed = weeklyOrders.some((o) => !orderIds.includes(o.id) && o.photo === key);
+    if (!stillUsed) {
+      photoLocalPut(key, null);
+      photoPendingSet(photoPendingList().filter((k) => k !== key));
+      if (syncCode) photoCloudPut(syncCode, key, null);
+    }
     setPhotoView(null);
   }
 
@@ -2765,11 +2907,15 @@ function MainApp() {
   }
 
   // driver screen: mark every order of this branch on the selected day
+  // only the orders of this stop: this day, this truck (not Cheetah, not a held Jerusalem order)
+  const isStopOrder = (o: WeeklyOrder, branchId: string) =>
+    o.branchId === branchId && o.day === selectedDay && !o.cheetah && !o.jerHold && truckOf(o) === selectedTruck;
+
   function setStopStatus(branchId: string, status: 'done' | 'failed' | null, reason = '') {
     const at = nowHHMM();
     setWeeklyOrders((prev) =>
       prev.map((o) =>
-        o.branchId === branchId && o.day === selectedDay
+        isStopOrder(o, branchId)
           ? {
               ...o,
               status: status || undefined,
@@ -2784,9 +2930,17 @@ function MainApp() {
     setFailPickId(null);
   }
 
+  // route screen returns button: this day's orders of the stop (the branch flag only when it has none,
+  // and turning off also clears the branch default so it really turns off)
+  function toggleStopReturns(branchId: string, on: boolean) {
+    const has = weeklyOrders.some((o) => isStopOrder(o, branchId));
+    if (has) setWeeklyOrders((prev) => prev.map((o) => (isStopOrder(o, branchId) ? { ...o, hasReturns: on } : o)));
+    if (!has || !on) setBranches((prev) => prev.map((b) => (b.id === branchId ? { ...b, hasReturns: on } : b)));
+  }
+
   function toggleLoaded(branchId: string, value: boolean) {
     setWeeklyOrders((prev) =>
-      prev.map((o) => (o.branchId === branchId && o.day === selectedDay ? { ...o, loaded: value || undefined } : o))
+      prev.map((o) => (isStopOrder(o, branchId) ? { ...o, loaded: value || undefined } : o))
     );
   }
 
@@ -3006,6 +3160,21 @@ function MainApp() {
     }
   }
 
+  // a new week: remove only what was delivered / sent. Waiting Jerusalem orders, failed and
+  // undelivered orders stay (they still need to go out); the contractor truck days start empty.
+  const finishedOrders = weeklyOrders.filter((o) => o.delivered || o.status === 'done');
+  function startNewWeek() {
+    const gone = new Set(finishedOrders.map((o) => o.id));
+    const left = weeklyOrders.filter((o) => !gone.has(o.id));
+    const stillActive = new Set(left.map((o) => o.branchId));
+    setWeeklyOrders(left);
+    setContractorDaysSet([]);
+    setBranches((prev) =>
+      prev.map((b) => (stillActive.has(b.id) ? { ...b, delivered: false } : { ...b, activeToday: false, delivered: false, pallets: 0 }))
+    );
+    setLastAssignedMsg(`🗓 שבוע חדש: נמחקו ${gone.size} הזמנות שסופקו, נשארו ${left.length} שעוד צריכות לצאת`);
+  }
+
   function clearWeeklyOrders() {
     setWeeklyOrders([]);
     setBranches((prev) =>
@@ -3048,14 +3217,18 @@ function MainApp() {
   // what this day's orders say for each stop: the pallets of the orders (not a number left on the
   // branch from another week or another day) and whether the stop was unloaded this run
   const dayStopOrders = useMemo(() => {
-    const m = new Map<string, { pallets: number; done: boolean; returns: boolean }>();
+    const m = new Map<string, { pallets: number; done: boolean; returns: boolean; notes: string[] }>();
     dayOrders
       .filter((o) => o.day === selectedDay && truckOf(o) === selectedTruck)
       .forEach((o) => {
-        const cur = m.get(o.branchId) || { pallets: 0, done: true, returns: false };
+        const cur = m.get(o.branchId) || { pallets: 0, done: true, returns: false, notes: [] };
         cur.pallets += o.pallets || 0;
         cur.done = cur.done && (o.status === 'done' || o.delivered);
         cur.returns = cur.returns || o.hasReturns;
+        const n = (o.orderNote || '').trim();
+        if (n && !cur.notes.includes(n)) cur.notes.push(n);
+        const r = (o.returnsNote || '').trim();
+        if (o.hasReturns && r && !cur.notes.includes(`החזרות: ${r}`)) cur.notes.push(`החזרות: ${r}`);
         m.set(o.branchId, cur);
       });
     return m;
@@ -3070,6 +3243,7 @@ function MainApp() {
       if (st) {
         out.pallets = st.pallets;
         if (st.returns) out.hasReturns = true;
+        if (st.notes.length) out.orderNotes = st.notes;
       }
       if (mk?.merch !== undefined) out.needsMerchandiser = mk.merch;
       if (mk?.early !== undefined) out.earlyDropoff = mk.early;
@@ -3164,7 +3338,11 @@ function MainApp() {
       } • ${roadNote}`
     : '';
   // Waze takes one destination: the first stop of the route not yet delivered
-  const nextNavStop = smartRoute.ordered.find((b) => !b.delivered) || null;
+  // (a stop marked "not delivered" is finished too: do not keep sending the driver there)
+  const failedStopIds = new Set(
+    dayOrders.filter((o) => o.day === selectedDay && truckOf(o) === selectedTruck && o.status === 'failed').map((o) => o.branchId)
+  );
+  const nextNavStop = smartRoute.ordered.find((b) => !b.delivered && !failedStopIds.has(b.id)) || null;
 
   // ---- delivery run: warehouse load order, driver marks, report ----
   const runStops = useMemo(() => {
@@ -3267,10 +3445,12 @@ function MainApp() {
     return lines.join('\n');
   }, [merchStops, selectedDay, selectedTruck, contractorOn]);
 
-  // a new day, truck or departure time starts a fresh draft
+  // a new day, truck or departure time starts a fresh draft (other changes, e.g. a sync from
+  // another phone, do not wipe what he is typing: "נוסח מקורי" brings the fresh text)
   useEffect(() => {
     setMerchDraft((d) => (d === null ? null : merchMessage));
-  }, [merchMessage]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedDay, selectedTruck, departureTime]);
 
   const whatsAppRouteText = useMemo(() => {
     if (stopsWithEta.length === 0) return '';
@@ -3306,7 +3486,8 @@ function MainApp() {
       if (b.address) {
         lines.push(`   📍 ${b.address}`);
       }
-      if (b.note) {
+      (b.orderNotes || []).forEach((n) => lines.push(`   ⚠️ ${n}`));
+      if (b.note && !isAutoNote(b.note)) {
         lines.push(`   📝 ${b.note}`);
       }
     });
@@ -4330,6 +4511,32 @@ function MainApp() {
             </>
             )}
 
+            {laterOrders.length > 0 && (
+              <div className="cheetah-run later-run">
+                <div className="jer-head">
+                  <b>📅 נדחו לשבוע הבא ואילך: {laterOrders.length}</b>
+                  <small>לא נכנסות לקו השבוע. בשבוע של התאריך הן מופיעות לבד ביום שלהן.</small>
+                </div>
+                <ul>
+                  {[...laterOrders]
+                    .sort((a, b) => (a.dueDate || '').localeCompare(b.dueDate || ''))
+                    .map((o) => (
+                      <li key={o.id}>
+                        <span>
+                          {o.branchName} • {formatDueDate(o.dueDate || '')} (יום {DAY_SHORT_LABELS[o.day]})
+                        </span>
+                        <button type="button" className="btn btn-xs" onClick={() => patchOrder(o.id, { dueDate: undefined })}>
+                          החזר לשבוע הזה
+                        </button>
+                        <button type="button" className="btn btn-xs btn-del" onClick={() => removeWeeklyOrder(o.id, o.branchId)}>
+                          ✕
+                        </button>
+                      </li>
+                    ))}
+                </ul>
+              </div>
+            )}
+
             <details className="add-orders" open={weeklyOrders.length === 0}>
               <summary>📲 הדבקה מוואטסאפ (כמה הזמנות ביחד)</summary>
               <div className="card wa-box">
@@ -4409,9 +4616,27 @@ function MainApp() {
 
             {weeklyOrders.length > 0 &&
               (!confirmClearWeek ? (
-                <button type="button" className="btn btn-sm btn-del" style={{ marginTop: 12 }} onClick={() => setConfirmClearWeek(true)}>
-                  נקה את כל הזמנות השבוע
-                </button>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+                  {finishedOrders.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-gold"
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            `להתחיל שבוע חדש? יימחקו ${finishedOrders.length} הזמנות שסופקו. הזמנות שעוד לא יצאו (כולל קו ירושלים) נשארות.`
+                          )
+                        )
+                          startNewWeek();
+                      }}
+                    >
+                      🗓 שבוע חדש (מוחק רק מה שסופק)
+                    </button>
+                  )}
+                  <button type="button" className="btn btn-sm btn-del" onClick={() => setConfirmClearWeek(true)}>
+                    נקה את כל הזמנות השבוע
+                  </button>
+                </div>
               ) : (
                 <div className="live-match-box" style={{ marginTop: 12 }}>
                   <div>
@@ -4599,6 +4824,9 @@ function MainApp() {
                               {b.pallets > 0 && <span>📦 {b.pallets}</span>}
                               {arrivesBeforeOpen && <span className="tl-warn">⏳ מגיע {arrive}, ממתין {waitMins} דק׳</span>}
                             </div>
+                            {(b.orderNotes || []).length > 0 && (
+                              <div className="tl-notes">{(b.orderNotes || []).map((n) => <div key={n}>⚠️ {n}</div>)}</div>
+                            )}
                           </div>
                           <div className="tl-time">
                             {eta}
@@ -4660,10 +4888,10 @@ function MainApp() {
                             <div className="stop-actions">
                               <a className="btn btn-gold btn-sm" href={buildWazeLinkForBranch(b)} onClick={(e) => openWaze(e, b)} target="_blank" rel="noreferrer">Waze</a>
                               <a className="btn btn-sm" href={buildGoogleMapsLinkForBranch(b)} target="_blank" rel="noreferrer">Maps</a>
-                              <button type="button" className={`btn btn-sm ${b.hasReturns ? 'btn-returns' : ''}`} onClick={() => toggleBranchFlag(b.id, 'hasReturns')}>
+                              <button type="button" className={`btn btn-sm ${b.hasReturns ? 'btn-returns' : ''}`} onClick={() => toggleStopReturns(b.id, !b.hasReturns)}>
                                 {b.hasReturns ? '🔄 החזרות: כן' : '+ החזרות'}
                               </button>
-                              <button type="button" className="btn btn-sm" onClick={() => { setIsAddingNew(false); setEditingBranch(b); }}>
+                              <button type="button" className="btn btn-sm" onClick={() => { setIsAddingNew(false); setEditingBranch(branchById.get(b.id) || b); }}>
                                 ✏️ ערוך
                               </button>
                               <button type="button" className={`btn btn-sm ${b.delivered ? 'btn-done' : ''}`} onClick={() => setStopStatus(b.id, b.delivered ? null : 'done')}>
@@ -4945,7 +5173,7 @@ function MainApp() {
                         </div>
                         {(() => {
                           const notes = [
-                            st.branch.note?.trim(),
+                            st.branch.note && !isAutoNote(st.branch.note) ? st.branch.note.trim() : '',
                             ...st.orders.map((o) => o.orderNote?.trim()),
                             st.hasReturns ? `החזרות${st.branch.returnsNote || st.orders.find((o) => o.returnsNote)?.returnsNote ? `: ${st.branch.returnsNote || st.orders.find((o) => o.returnsNote)?.returnsNote}` : ''}` : '',
                           ].filter((x, i, a): x is string => Boolean(x) && a.indexOf(x) === i);

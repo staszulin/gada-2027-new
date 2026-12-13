@@ -5,7 +5,7 @@ import branchesData from './branches.json';
 import { evaluate, optimizeRoute, readyAt, type Leg, type LegFn } from './routeOptimizer';
 import { useRoadLegs } from './roadLegs';
 import { auditAddresses } from './addressAudit';
-import { fixHastokModiin, HASTOK_AZRIELI_ID, HASTOK_EINAV_ID } from './branchFixes';
+import { fixHastokModiin, HASTOK_AZRIELI_ID, HASTOK_EINAV_ID, mergeDuplicateBranches, moveOrdersOfMergedBranches } from './branchFixes';
 import './index.css';
 
 export type DayCode = 'א' | 'ב' | 'ג' | 'ד' | 'ה';
@@ -1324,7 +1324,13 @@ function MainApp() {
   // one-time fix of saved data: runs again after the cloud list loads, and does nothing once fixed or edited by hand
   useEffect(() => {
     const fixed = fixHastokModiin(branches, HASTOK_MODIIN_DEFAULTS);
-    if (fixed) setBranches(fixed);
+    if (fixed) {
+      setBranches(fixed);
+      return;
+    }
+    // the same store saved twice: keep one record (see DUPLICATE_MERGES); orders follow below
+    const merged = mergeDuplicateBranches(branches);
+    if (merged) setBranches(merged.list);
   }, [branches]);
 
   const [weeklyOrders, setWeeklyOrders] = useState<WeeklyOrder[]>(() => {
@@ -1377,6 +1383,11 @@ function MainApp() {
 
   // one lookup instead of scanning all ~700 branches for every order on every screen update
   const branchById = useMemo(() => new Map(branches.map((b) => [b.id, b])), [branches]);
+  // orders of a duplicate record that was merged away now point at the record that was kept
+  useEffect(() => {
+    const moved = moveOrdersOfMergedBranches(weeklyOrders, branchById);
+    if (moved) setWeeklyOrders(moved);
+  }, [weeklyOrders, branchById]);
   const zoneOfOrder = useMemo(() => {
     const cache = new Map<string, ZoneId>();
     return (o: Pick<WeeklyOrder, 'branchId' | 'city'>): ZoneId => {

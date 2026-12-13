@@ -1863,7 +1863,7 @@ function MainApp() {
 
   async function writeCloudBackup(code: string, key: string) {
     const { branches: bs, weeklyOrders: os } = stateRef.current;
-    if (bs.length === 0) return;
+    if (bs.length === 0) throw new Error('אין סניפים לגיבוי');
     const res = await fetch(`${FB_URL}/${code}__backups/${key}.json`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -2883,10 +2883,11 @@ function MainApp() {
       let rawBranches: unknown;
       let rawOrders: unknown = [];
       if (Array.isArray(data)) {
+        if (weeklyOrders.length > 0) throw new Error('גיבוי סניפים בלבד אינו מתאים לשחזור כשיש הזמנות קיימות');
         rawBranches = data;
       } else if (data && typeof data === 'object') {
         rawBranches = (data as Record<string, unknown>).branches;
-        rawOrders = (data as Record<string, unknown>).weeklyOrders ?? [];
+        rawOrders = (data as Record<string, unknown>).weeklyOrders;
       }
       if (!Array.isArray(rawBranches) || rawBranches.length === 0) {
         throw new Error('הקובץ לא מכיל רשימת סניפים תקינה');

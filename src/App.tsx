@@ -691,6 +691,7 @@ function buildSmartRoute(
   // the rules of the line: what is pinned, what keeps a fixed order, what goes first
   let first: Branch | undefined =
     candidates.find((b) => b.id === customStartId) || candidates.find((b) => b.stopPosition === 'first');
+  const customFirst = first;
   let startReason = first ? `בחירה ידנית שלך: ${first.name}` : '';
   // Jerusalem run: the stops Stas listed keep his order, ahead of everything else, entering
   // from the east. When he picks the first stop himself (e.g. Modiin, then up Route 443), that
@@ -723,8 +724,11 @@ function buildSmartRoute(
   if (first && last && first.id === last.id) last = undefined;
   const pinned = new Set([first?.id, last?.id, ...jerRanked.map((b) => b.id)]);
   const rest = candidates.filter((b) => !pinned.has(b.id));
-  const early = rest.filter((b) => b.earlyDropoff);
-  const free = rest.filter((b) => !b.earlyDropoff);
+  // early drop-off stops go first, except the Jerusalem stops when he picked the first stop
+  // himself (their early approval must not rebuild the east entry he chose not to take)
+  const forcedFree = (b: Branch) => Boolean(customFirst) && JER_ROUTE_RANK[b.id] !== undefined;
+  const early = rest.filter((b) => b.earlyDropoff && !forcedFree(b));
+  const free = rest.filter((b) => !b.earlyDropoff || forcedFree(b));
 
   const res = optimizeRoute({ home: HOME_CITY, departMins, first, fixed: jerRanked, early, free, last, leg });
   const ordered = res.ordered;

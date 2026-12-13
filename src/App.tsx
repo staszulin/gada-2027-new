@@ -2891,6 +2891,8 @@ function MainApp() {
       if (!Array.isArray(rawBranches) || rawBranches.length === 0) {
         throw new Error('הקובץ לא מכיל רשימת סניפים תקינה');
       }
+      if (!Array.isArray(rawOrders)) throw new Error('רשימת ההזמנות אינה תקינה');
+      if ([...rawBranches, ...rawOrders].some(item => !item || typeof item !== 'object' || Array.isArray(item))) throw new Error('הגיבוי מכיל רשומות פגומות');
       const importedBranches = rawBranches.map((item, i) =>
         normalizeBranch((item || {}) as Record<string, unknown>, i)
       );
@@ -2921,6 +2923,12 @@ function MainApp() {
 
   async function confirmImport() {
     if (!pendingImport) return;
+    try {
+      exportJsonBackup();
+    } catch {
+      setImportMsg({ ok: false, text: 'לא ניתן ליצור גיבוי מקומי לפני שחזור. השחזור נעצר.' });
+      return;
+    }
     if (syncCode) {
       // safety copy of what is there now, so the restore itself can be undone
       const now = new Date();
@@ -2928,7 +2936,8 @@ function MainApp() {
       try {
         await writeCloudBackup(syncCode, `${israelDate(now)}-before-restore-${hm}`);
       } catch {
-        // no signal: the restore still goes ahead, the daily backups stay as they are
+        setImportMsg({ ok: false, text: 'גיבוי הבטיחות בענן נכשל. השחזור נעצר כדי להגן על הנתונים. נסה שוב לאחר חיבור תקין.' });
+        return;
       }
     }
     setBranches(pendingImport.branches);

@@ -4,6 +4,7 @@ import React, { Component, Suspense, lazy, useEffect, useMemo, useRef, useState 
 import branchesData from './branches.json';
 import { evaluate, optimizeRoute, readyAt, type Leg, type LegFn } from './routeOptimizer';
 import { useRoadLegs } from './roadLegs';
+import { auditAddresses } from './addressAudit';
 import { fixHastokModiin, HASTOK_AZRIELI_ID, HASTOK_EINAV_ID } from './branchFixes';
 import './index.css';
 
@@ -1413,7 +1414,7 @@ function MainApp() {
   const [search, setSearch] = useState('');
   const [dayFilter, setDayFilter] = useState<string>('all');
   const [chainFilter, setChainFilter] = useState<string>('all');
-  const [specialFilter, setSpecialFilter] = useState<'all' | 'early' | 'euro' | 'merchandiser' | 'returns' | 'noaddr'>('all');
+  const [specialFilter, setSpecialFilter] = useState<'all' | 'early' | 'euro' | 'merchandiser' | 'returns' | 'noaddr' | 'check'>('all');
   const [editingBranch, setEditingBranch] = useState<Branch | null>(null);
   const [isAddingNew, setIsAddingNew] = useState<boolean>(false);
   const [importMsg, setImportMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -3329,6 +3330,14 @@ function MainApp() {
     setTimeout(() => setCopiedRouteToast(''), 4000);
   }
 
+  // address check of the whole list (read-only): open orders first, then likely duplicates
+  const isDuplicateIssue = (list?: string[]) => !!list && list.some((t) => t.startsWith('כפילות') || t.startsWith('שם זהה'));
+  const addressIssues = useMemo(() => auditAddresses(branches), [branches]);
+  const openOrderBranchIds = useMemo(
+    () => new Set(weeklyOrders.filter((o) => !o.delivered && !o.status).map((o) => o.branchId)),
+    [weeklyOrders]
+  );
+
   const filteredBranches = useMemo(() => {
     return branches
       .filter((b) => {
@@ -3339,6 +3348,7 @@ function MainApp() {
         if (specialFilter === 'merchandiser' && !b.needsMerchandiser) return false;
         if (specialFilter === 'returns' && !b.hasReturns) return false;
         if (specialFilter === 'noaddr' && b.address.trim()) return false;
+        if (specialFilter === 'check' && !addressIssues.has(b.id)) return false;
         const q = search.trim();
         if (
           q &&
@@ -3362,12 +3372,16 @@ function MainApp() {
       })
       .sort(
         (a, b) =>
+          (specialFilter === 'check'
+            ? (openOrderBranchIds.has(b.id) ? 1 : 0) - (openOrderBranchIds.has(a.id) ? 1 : 0) ||
+              (isDuplicateIssue(addressIssues.get(b.id)) ? 1 : 0) - (isDuplicateIssue(addressIssues.get(a.id)) ? 1 : 0)
+            : 0) ||
           (b.activeToday ? 1 : 0) - (a.activeToday ? 1 : 0) ||
           (DAY_ORDER[a.day] ?? 9) - (DAY_ORDER[b.day] ?? 9) ||
           a.priority - b.priority ||
           (a.city || '').localeCompare(b.city || '', 'he')
       );
-  }, [branches, search, dayFilter, chainFilter, specialFilter]);
+  }, [branches, search, dayFilter, chainFilter, specialFilter, addressIssues, openOrderBranchIds]);
 
   useEffect(() => {
     setBranchLimit(40);
@@ -5127,7 +5141,20 @@ function MainApp() {
               >
                 📍 חסרה כתובת ({noAddrCount})
               </button>
+              <button
+                type="button"
+                className={specialFilter === 'check' ? 'pill active' : 'pill'}
+                onClick={() => setSpecialFilter('check')}
+              >
+                🔎 בדיקת כתובות ({addressIssues.size})
+              </button>
             </div>
+            {specialFilter === 'check' && (
+              <small className="address-check-note">
+                סניפים עם כפילות אפשרית או יעד ניווט לא מדויק. סניפים עם הזמנה פתוחה מופיעים ראשונים
+                ({filteredBranches.filter((b) => openOrderBranchIds.has(b.id)).length}). הבדיקה רק מציגה, ולא משנה נתונים.
+              </small>
+            )}
 
             <button type="button" className="btn btn-sm" style={{ marginBottom: 8 }} onClick={() => setShowBranchMap((v) => !v)}>
               {showBranchMap ? 'הסתר מפה' : '🗺️ הצג את הסניפים על המפה'}
@@ -5181,6 +5208,15 @@ function MainApp() {
                     {b.address ? ` • ${b.address}` : ' • חסרה כתובת'}
                     {b.phone ? ` • ${b.phone}` : ''}
                   </small>
+
+                  {specialFilter === 'check' && (
+                    <div className="address-issues" role="note">
+                      {openOrderBranchIds.has(b.id) && <b>📦 יש הזמנה פתוחה</b>}
+                      {(addressIssues.get(b.id) || []).map((t) => (
+                        <div key={t}>⚠ {t}</div>
+                      ))}
+                    </div>
+                  )}
 
                   <div className="tag-row" style={{ marginTop: 4 }}>
                     <span className={`tag ${b.needsMerchandiser ? 'tag-merch' : 'tag-neutral'}`}>

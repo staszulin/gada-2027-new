@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { sharedDestinations, isReadinessQuestion } from './copilotAudit';
-type Stop = {name:string; city:string; address:string; eta:string; wait:number; euro:boolean; merch:boolean};
+type Stop = {name:string; city:string; address:string; gps?:string; eta:string; wait:number; euro:boolean; merch:boolean};
 type Props = {day:string; truck:string; pallets:number; km:number; stops:Stop[]; returns:number; nextDay:boolean};
 export default function DispatchCopilot(p:Props) {
  const [question,setQuestion]=useState('סיכום לפני יציאה');
@@ -24,7 +24,7 @@ export default function DispatchCopilot(p:Props) {
  {match:/כתובת|כתובות/,lines:missing.length?['כתובות חסרות:',...missing.map(s=>s.name),'יש להשלים ולאמת לפני יציאה.']:['אין כתובות ריקות במסלול. אין בכך אימות שהכתובות נכונות.']}
  ];
  const duplicates=sharedDestinations(p.stops);
- const audit=[...summary,...duplicates.map(s=>'יעד ניווט משותף לבדיקה: '+s.name+' — '+s.address+', '+s.city),...waits.map(s=>'המתנה: '+s.name+' — '+s.wait+' דקות'),...merch.map(s=>'לתאם סדרן: '+s.name+' — '+s.eta),...euro.map(s=>'לוודא יורו: '+s.name),'יש לאמת כניסות ספקים ושעות קבלה לפני יציאה.'];
+ const audit=[...summary,...duplicates.map(s=>'יעד ניווט משותף לבדיקה: '+s.name+' — '+(s.gps&&s.gps.trim()?'GPS '+s.gps.trim():s.address+', '+s.city)),...waits.map(s=>'המתנה: '+s.name+' — '+s.wait+' דקות'),...merch.map(s=>'לתאם סדרן: '+s.name+' — '+s.eta),...euro.map(s=>'לוודא יורו: '+s.name),'יש לאמת כניסות ספקים ושעות קבלה לפני יציאה.'];
  const matchedRules=rules.filter(x=>x.match.test(q));
  let answer=summary;
  if(isReadinessQuestion(q)) answer=audit;

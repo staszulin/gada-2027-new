@@ -12,7 +12,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "בית שאן - ראשון - צפון",
     "addressSource": "מקור (לא מאומת במלואו): https://www.d.co.il/h-c20760-e0-p0-l0/"
   },
@@ -29,7 +29,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "בית שאן - ראשון - צפון"
   },
   {
@@ -45,7 +45,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "דלתון - ראשון - צפון"
   },
   {
@@ -61,7 +61,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "דלתון - ראשון - צפון"
   },
   {
@@ -94,7 +94,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "חורפיש - ראשון - צפון"
   },
   {
@@ -110,7 +110,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "חיפה - ראשון - צפון",
     "addressSource": "מאגר ישן של האפליקציה (לא מאומת)"
   },
@@ -127,7 +127,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "חיפה - ראשון - צפון"
   },
   {
@@ -177,7 +177,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "חצור הגלילית - ראשון - צפון"
   },
   {
@@ -193,7 +193,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "חצור הגלילית - ראשון - צפון"
   },
   {
@@ -209,7 +209,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "טבריה - ראשון - צפון"
   },
   {
@@ -225,7 +225,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "טבריה - ראשון - צפון"
   },
   {
@@ -241,7 +241,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "טבריה - ראשון - צפון"
   },
   {
@@ -308,7 +308,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "טמרה - ראשון - צפון"
   },
   {
@@ -324,7 +324,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "טמרה - ראשון - צפון"
   },
   {
@@ -340,7 +340,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "יקנעם - ראשון - צפון",
     "addressSource": "מאגר ישן של האפליקציה (לא מאומת)"
   },
@@ -357,7 +357,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "יקנעם - ראשון - צפון"
   },
   {
@@ -373,7 +373,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "כרמיאל - ראשון - צפון"
   },
   {
@@ -389,7 +389,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "כרמיאל - ראשון - צפון"
   },
   {
@@ -405,7 +405,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "כרמיאל - ראשון - צפון",
     "addressSource": "מקור (לא מאומת במלואו): https://www.d.co.il/h-c20760-e0-p0-l0/"
   },
@@ -456,7 +456,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "מגדל העמק - ראשון - צפון"
   },
   {
@@ -472,7 +472,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "מירון - ראשון - צפון"
   },
   {
@@ -488,7 +488,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "מירון - ראשון - צפון"
   },
   {
@@ -504,7 +504,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "נהריה - ראשון - צפון"
   },
   {
@@ -520,7 +520,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "נהריה - ראשון - צפון"
   },
   {
@@ -553,7 +553,7 @@
     "priority": 0,
     "opening": "08:30",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "נהריה - ראשון - צפון",
     "addressSource": "מקור (לא מאומת במלואו): https://www.maxstock.co.il/maxshops/"
   },
@@ -570,7 +570,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "נוף הגליל - ראשון - צפון"
   },
   {
@@ -586,7 +586,7 @@
     "priority": 0,
     "opening": "09:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "נוף הגליל - ראשון - צפון",
     "addressSource": "מקור (לא מאומת במלואו): https://www.maxstock.co.il/maxshops/"
   },
@@ -603,7 +603,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "נצרת - ראשון - צפון"
   },
   {
@@ -619,7 +619,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "נצרת - ראשון - צפון"
   },
   {
@@ -652,7 +652,7 @@
     "priority": 0,
     "opening": "09:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "נשר - ראשון - צפון",
     "addressSource": "מקור (לא מאומת במלואו): https://www.maxstock.co.il/maxshops/"
   },
@@ -669,7 +669,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "סכנין - ראשון - צפון"
   },
   {
@@ -685,7 +685,7 @@
     "priority": 0,
     "opening": "09:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "סכנין - ראשון - צפון",
     "addressSource": "מקור (לא מאומת במלואו): https://www.maxstock.co.il/maxshops/"
   },
@@ -719,7 +719,7 @@
     "priority": 0,
     "opening": "09:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "עכו - ראשון - צפון",
     "addressSource": "מקור (לא מאומת במלואו): https://www.maxstock.co.il/maxshops/"
   },
@@ -736,7 +736,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "עפולה - ראשון - צפון",
     "addressSource": "מקור (לא מאומת במלואו): kal-kalan.net/category/boom/"
   },
@@ -753,7 +753,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "עפולה - ראשון - צפון"
   },
   {
@@ -769,7 +769,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "עפולה - ראשון - צפון"
   },
   {
@@ -802,7 +802,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "פקיעין - ראשון - צפון"
   },
   {
@@ -818,7 +818,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "פקיעין - ראשון - צפון"
   },
   {
@@ -826,7 +826,7 @@
     "chain": "זול סטוק",
     "name": "זול סטוק קרית אתא",
     "city": "קרית אתא",
-    "address": "",
+    "address": "העצמאות 86, קרית אתא",
     "phone": "",
     "region": "צפון",
     "day": "א",
@@ -834,8 +834,9 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
-    "note": "קרית אתא - ראשון - צפון"
+    "verified": false,
+    "note": "קרית אתא - ראשון - צפון",
+    "addressSource": "אתר רשמי: https://zolstock.co.il/צור-קשר/"
   },
   {
     "id": "b-050",
@@ -850,7 +851,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "קרית אתא - ראשון - צפון",
     "addressSource": "מקור (לא מאומת במלואו): https://www.maxstock.co.il/maxshops/"
   },
@@ -867,7 +868,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "קרית ביאליק - ראשון - צפון",
     "addressSource": "מאגר ישן של האפליקציה (לא מאומת)"
   },
@@ -884,7 +885,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "קרית ביאליק - ראשון - צפון"
   },
   {
@@ -900,7 +901,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "קרית ים - ראשון - צפון"
   },
   {
@@ -916,7 +917,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "קרית ים - ראשון - צפון"
   },
   {
@@ -924,7 +925,7 @@
     "chain": "זול סטוק",
     "name": "זול סטוק קרית ים",
     "city": "קרית ים",
-    "address": "",
+    "address": "משה שרת 4, קרית ים",
     "phone": "",
     "region": "צפון",
     "day": "א",
@@ -932,8 +933,9 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
-    "note": "קרית ים - ראשון - צפון"
+    "verified": false,
+    "note": "קרית ים - ראשון - צפון",
+    "addressSource": "אתר רשמי: https://zolstock.co.il/צור-קשר/"
   },
   {
     "id": "b-042",
@@ -957,7 +959,7 @@
     "chain": "זול סטוק",
     "name": "זול סטוק קרית מוצקין",
     "city": "קרית מוצקין",
-    "address": "",
+    "address": "שדרות ירושלים 1, קרית מוצקין",
     "phone": "",
     "region": "צפון",
     "day": "א",
@@ -965,8 +967,9 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
-    "note": "קרית מוצקין - ראשון - צפון"
+    "verified": false,
+    "note": "קרית מוצקין - ראשון - צפון",
+    "addressSource": "אתר רשמי: https://zolstock.co.il/צור-קשר/"
   },
   {
     "id": "b-046",
@@ -981,7 +984,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "קרית מוצקין - ראשון - צפון"
   },
   {
@@ -997,7 +1000,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "קרית שמונה - ראשון - צפון"
   },
   {
@@ -1047,7 +1050,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "שלומי - ראשון - צפון"
   },
   {
@@ -1063,7 +1066,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "אור יהודה - שני - מרכז",
     "addressSource": "מקור (לא מאומת במלואו): https://www.d.co.il/h-c20760-e0-p0-l0/"
   },
@@ -1080,7 +1083,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "אור יהודה - שני - מרכז"
   },
   {
@@ -1096,7 +1099,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "בני ברק - שני - מרכז"
   },
   {
@@ -1129,7 +1132,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "בת ים - שני - מרכז"
   },
   {
@@ -1162,7 +1165,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "גבעתיים - שני - מרכז"
   },
   {
@@ -1178,7 +1181,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "גבעתיים - שני - מרכז",
     "addressSource": "מקור (לא מאומת במלואו): https://www.maxstock.co.il/maxshops/"
   },
@@ -1195,7 +1198,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "הוד השרון - שני - מרכז"
   },
   {
@@ -1211,7 +1214,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "הוד השרון - שני - מרכז",
     "addressSource": "מקור (לא מאומת במלואו): https://www.maxstock.co.il/maxshops/"
   },
@@ -1228,7 +1231,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "הרצליה - שני - מרכז"
   },
   {
@@ -1244,7 +1247,7 @@
     "priority": 0,
     "opening": "08:30",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "הרצליה - שני - מרכז",
     "addressSource": "מקור (לא מאומת במלואו): https://www.maxstock.co.il/maxshops/"
   },
@@ -1261,7 +1264,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "חולון - שני - מרכז"
   },
   {
@@ -1277,7 +1280,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "חולון - שני - מרכז"
   },
   {
@@ -1327,7 +1330,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "יבנה - שני - מרכז",
     "addressSource": "מאגר ישן של האפליקציה (לא מאומת)"
   },
@@ -1361,7 +1364,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "כפר סבא - שני - מרכז",
     "addressSource": "מאגר ישן של האפליקציה (לא מאומת)"
   },
@@ -1395,7 +1398,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "לוד - שני - מרכז"
   },
   {
@@ -1411,7 +1414,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "לוד - שני - מרכז"
   },
   {
@@ -1427,7 +1430,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "נס ציונה - שני - מרכז"
   },
   {
@@ -1443,7 +1446,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "נס ציונה - שני - מרכז",
     "addressSource": "מאגר ישן של האפליקציה (לא מאומת)"
   },
@@ -1460,7 +1463,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "פתח תקווה - שני - מרכז"
   },
   {
@@ -1476,7 +1479,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "פתח תקווה - שני - מרכז",
     "addressSource": "מאגר ישן של האפליקציה (לא מאומת)"
   },
@@ -1527,7 +1530,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "ראש העין - שני - מרכז",
     "addressSource": "מאגר ישן של האפליקציה (לא מאומת)"
   },
@@ -1544,7 +1547,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "ראש העין - שני - מרכז"
   },
   {
@@ -1560,7 +1563,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "ראשון לציון - שני - מרכז"
   },
   {
@@ -1576,7 +1579,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "ראשון לציון - שני - מרכז",
     "addressSource": "מאגר ישן של האפליקציה (לא מאומת)"
   },
@@ -1627,7 +1630,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "רחובות - שני - מרכז"
   },
   {
@@ -1711,7 +1714,7 @@
     "priority": 0,
     "opening": "09:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "רמלה - שני - מרכז",
     "addressSource": "מקור (לא מאומת במלואו): https://www.maxstock.co.il/maxshops/"
   },
@@ -1728,7 +1731,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "רמת גן - שני - מרכז"
   },
   {
@@ -1744,7 +1747,7 @@
     "priority": 0,
     "opening": "08:30",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "רמת גן - שני - מרכז",
     "addressSource": "מקור (לא מאומת במלואו): https://www.maxstock.co.il/maxshops/"
   },
@@ -1761,7 +1764,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "רמת השרון - שני - מרכז"
   },
   {
@@ -1777,7 +1780,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "רמת השרון - שני - מרכז",
     "addressSource": "מקור (לא מאומת במלואו): https://www.maxstock.co.il/maxshops/"
   },
@@ -1794,7 +1797,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "רעננה - שני - מרכז",
     "addressSource": "מאגר ישן של האפליקציה (לא מאומת)"
   },
@@ -1828,7 +1831,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "תל אביב - שני - מרכז"
   },
   {
@@ -1844,7 +1847,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "תל אביב - שני - מרכז",
     "addressSource": "מאגר ישן של האפליקציה (לא מאומת)"
   },
@@ -1878,7 +1881,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "תל אביב - שני - מרכז",
     "addressSource": "מאגר ישן של האפליקציה (לא מאומת)"
   },
@@ -1895,7 +1898,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "אופקים - שלישי - דרום עד דימונה/ערד",
     "addressSource": "מאגר ישן של האפליקציה (לא מאומת)"
   },
@@ -1912,7 +1915,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "אופקים - שלישי - דרום"
   },
   {
@@ -1928,7 +1931,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "אשדוד - שלישי - דרום"
   },
   {
@@ -1961,7 +1964,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "אשדוד - שלישי - דרום עד דימונה/ערד",
     "addressSource": "מאגר ישן של האפליקציה (לא מאומת)"
   },
@@ -1995,7 +1998,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "אשקלון - שלישי - דרום"
   },
   {
@@ -2028,7 +2031,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "אשקלון - שלישי - דרום עד דימונה/ערד"
   },
   {
@@ -2127,7 +2130,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "באר שבע - שלישי"
   },
   {
@@ -2143,7 +2146,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "באר שבע - שלישי",
     "addressSource": "מאגר ישן של האפליקציה (לא מאומת)"
   },
@@ -2177,7 +2180,7 @@
     "priority": 0,
     "opening": "07:30",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "באר שבע - שלישי",
     "addressSource": "מקור (לא מאומת במלואו): https://www.victory.co.il/branches"
   },
@@ -2194,7 +2197,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "באר שבע - שלישי",
     "addressSource": "מאגר ישן של האפליקציה (לא מאומת)"
   },
@@ -2228,7 +2231,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "באר שבע - שלישי",
     "addressSource": "מקור (לא מאומת במלואו): citymarket-shops.co.il price-file portal"
   },
@@ -2295,7 +2298,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "דימונה - שלישי - דרום"
   },
   {
@@ -2311,7 +2314,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "דימונה - שלישי - דרום",
     "addressSource": "מקור (לא מאומת במלואו): https://www.victory.co.il/branches"
   },
@@ -2328,7 +2331,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "דימונה - שלישי - דרום עד דימונה/ערד"
   },
   {
@@ -2361,7 +2364,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "חורה - שלישי - דרום עד דימונה/ערד"
   },
   {
@@ -2377,7 +2380,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "חורה - שלישי - דרום"
   },
   {
@@ -2393,7 +2396,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "ירוחם - שלישי - דרום עד דימונה/ערד"
   },
   {
@@ -2409,7 +2412,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "ירוחם - שלישי - דרום"
   },
   {
@@ -2425,7 +2428,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "להבים - שלישי - דרום עד דימונה/ערד"
   },
   {
@@ -2441,7 +2444,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "להבים - שלישי - דרום"
   },
   {
@@ -2457,7 +2460,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "לקיה - שלישי - דרום עד דימונה/ערד"
   },
   {
@@ -2473,7 +2476,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "לקיה - שלישי - דרום"
   },
   {
@@ -2489,7 +2492,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "מיתר - שלישי - דרום עד דימונה/ערד"
   },
   {
@@ -2505,7 +2508,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "מיתר - שלישי - דרום"
   },
   {
@@ -2521,7 +2524,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "מצפה רמון - שלישי - דרום עד דימונה/ערד"
   },
   {
@@ -2537,7 +2540,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "מצפה רמון - שלישי - דרום"
   },
   {
@@ -2553,7 +2556,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "נתיבות - שלישי - דרום עד דימונה/ערד",
     "addressSource": "מאגר ישן של האפליקציה (לא מאומת)"
   },
@@ -2587,7 +2590,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "עומר - שלישי - דרום עד דימונה/ערד"
   },
   {
@@ -2603,7 +2606,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "עומר - שלישי - דרום"
   },
   {
@@ -2619,7 +2622,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "ערד - שלישי - דרום עד דימונה/ערד"
   },
   {
@@ -2635,7 +2638,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "ערד - שלישי - דרום"
   },
   {
@@ -2651,7 +2654,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "ערערה - שלישי - דרום עד דימונה/ערד"
   },
   {
@@ -2667,7 +2670,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "ערערה - שלישי - דרום"
   },
   {
@@ -2683,7 +2686,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "קרית גת - שלישי - דרום עד דימונה/ערד",
     "addressSource": "מאגר ישן של האפליקציה (לא מאומת)"
   },
@@ -2717,7 +2720,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "קרית מלאכי - שלישי - דרום עד דימונה/ערד",
     "addressSource": "מאגר ישן של האפליקציה (לא מאומת)"
   },
@@ -2734,7 +2737,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "קרית מלאכי - שלישי - דרום"
   },
   {
@@ -2750,7 +2753,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "רהט - שלישי - דרום עד דימונה/ערד",
     "addressSource": "מאגר ישן של האפליקציה (לא מאומת)"
   },
@@ -2767,7 +2770,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "רהט - שלישי - דרום"
   },
   {
@@ -2783,7 +2786,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "שגב שלום - שלישי - דרום עד דימונה/ערד"
   },
   {
@@ -2799,7 +2802,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "שגב שלום - שלישי - דרום"
   },
   {
@@ -2815,7 +2818,7 @@
     "priority": 0,
     "opening": "09:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "שדרות - שלישי - דרום",
     "addressSource": "מקור (לא מאומת במלואו): https://bigstock.co.il/?page_id=636 ; openinghours.co.il"
   },
@@ -2832,7 +2835,7 @@
     "priority": 0,
     "opening": "07:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "שדרות - שלישי - דרום",
     "addressSource": "מקור (לא מאומת במלואו): https://www.victory.co.il/branches"
   },
@@ -2883,7 +2886,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "אבו גוש - רביעי - מרכז עמוק"
   },
   {
@@ -2899,7 +2902,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "אבו גוש - רביעי - מרכז עמוק"
   },
   {
@@ -2915,7 +2918,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "בית שמש - רביעי - מרכז עמוק"
   },
   {
@@ -2982,7 +2985,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "גבעון החדשה - רביעי - מרכז עמוק"
   },
   {
@@ -2998,7 +3001,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "גבעון החדשה - רביעי - מרכז עמוק"
   },
   {
@@ -3014,7 +3017,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "גבעת זאב - רביעי - מרכז עמוק"
   },
   {
@@ -3030,7 +3033,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "גבעת זאב - רביעי - מרכז עמוק"
   },
   {
@@ -3046,7 +3049,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "הר אדר - רביעי - מרכז עמוק"
   },
   {
@@ -3062,7 +3065,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "הר אדר - רביעי - מרכז עמוק"
   },
   {
@@ -3078,7 +3081,7 @@
     "priority": 0,
     "opening": "08:30",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "ירושלים - רביעי - מרכז עמוק",
     "addressSource": "מקור (לא מאומת במלואו): https://bigstock.co.il/?page_id=636"
   },
@@ -3095,7 +3098,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "ירושלים - רביעי - מרכז עמוק"
   },
   {
@@ -3111,7 +3114,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "ירושלים - רביעי - מרכז עמוק",
     "addressSource": "מאגר ישן של האפליקציה (לא מאומת)"
   },
@@ -3145,7 +3148,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "מבשרת ציון - רביעי - מרכז עמוק"
   },
   {
@@ -3161,7 +3164,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "מבשרת ציון - רביעי - מרכז עמוק"
   },
   {
@@ -3177,7 +3180,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "מודיעין - רביעי - מרכז עמוק"
   },
   {
@@ -3193,7 +3196,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "מודיעין - רביעי - מרכז עמוק"
   },
   {
@@ -3209,7 +3212,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "מודיעין - רביעי - מרכז עמוק"
   },
   {
@@ -3242,7 +3245,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "מעלה אדומים - רביעי - מרכז עמוק"
   },
   {
@@ -3258,7 +3261,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "מעלה אדומים - רביעי - מרכז עמוק"
   },
   {
@@ -3274,7 +3277,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "קריית יערים - רביעי - מרכז עמוק"
   },
   {
@@ -3290,7 +3293,7 @@
     "priority": 0,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "קריית יערים - רביעי - מרכז עמוק"
   },
   {
@@ -3323,7 +3326,7 @@
     "priority": 2,
     "opening": "08:30",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "צפת - חמישי",
     "addressSource": "מקור (לא מאומת במלואו): https://www.maxstock.co.il/maxshops/"
   },
@@ -3340,7 +3343,7 @@
     "priority": 3,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "צפת - חמישי"
   },
   {
@@ -3356,7 +3359,7 @@
     "priority": 4,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "צפת - חמישי"
   },
   {
@@ -3389,7 +3392,7 @@
     "priority": 11,
     "opening": "08:30",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "מעלות - חמישי",
     "addressSource": "מקור (לא מאומת במלואו): https://www.maxstock.co.il/maxshops/"
   },
@@ -3406,7 +3409,7 @@
     "priority": 12,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "מעלות - חמישי"
   },
   {
@@ -3422,7 +3425,7 @@
     "priority": 20,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "בנימינה - חמישי - שרון בלבד"
   },
   {
@@ -3438,7 +3441,7 @@
     "priority": 20,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "זכרון יעקב - חמישי - שרון בלבד"
   },
   {
@@ -3454,7 +3457,7 @@
     "priority": 20,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "חדרה - חמישי - שרון בלבד",
     "addressSource": "מאגר ישן של האפליקציה (לא מאומת)"
   },
@@ -3488,7 +3491,7 @@
     "priority": 20,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "פרדס חנה - חמישי - שרון בלבד"
   },
   {
@@ -3504,7 +3507,7 @@
     "priority": 20,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "קיסריה - חמישי - שרון בלבד"
   },
   {
@@ -3520,7 +3523,7 @@
     "priority": 21,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "בנימינה - חמישי - שרון"
   },
   {
@@ -3536,7 +3539,7 @@
     "priority": 21,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "זכרון יעקב - חמישי - שרון"
   },
   {
@@ -3586,7 +3589,7 @@
     "priority": 21,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "פרדס חנה - חמישי - שרון"
   },
   {
@@ -3602,7 +3605,7 @@
     "priority": 21,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "קיסריה - חמישי - שרון"
   },
   {
@@ -3618,7 +3621,7 @@
     "priority": 22,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "בנימינה - חמישי - שרון"
   },
   {
@@ -3634,7 +3637,7 @@
     "priority": 22,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "זכרון יעקב - חמישי - שרון"
   },
   {
@@ -3650,7 +3653,7 @@
     "priority": 22,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "חדרה - חמישי - שרון"
   },
   {
@@ -3666,7 +3669,7 @@
     "priority": 22,
     "opening": "09:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "נתניה - חמישי - שרון",
     "addressSource": "מקור (לא מאומת במלואו): https://bigstock.co.il/?page_id=636 ; openinghours.co.il"
   },
@@ -3683,7 +3686,7 @@
     "priority": 22,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "פרדס חנה - חמישי - שרון"
   },
   {
@@ -3699,7 +3702,7 @@
     "priority": 22,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "קיסריה - חמישי - שרון"
   },
   {
@@ -3715,7 +3718,7 @@
     "priority": 990,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "ראש פינה אחרונה לפני קצרין - חמישי"
   },
   {
@@ -3731,7 +3734,7 @@
     "priority": 991,
     "opening": "08:00",
     "pallets": 0,
-    "verified": true,
+    "verified": false,
     "note": "ראש פינה - חמישי - אחרונה"
   },
   {
@@ -6045,7 +6048,7 @@
     "opening": "08:00",
     "pallets": 0,
     "verified": false,
-    "note": "נוסף ממאגר ישן — לבדוק שהסניף קיים",
+    "note": "נוסף ממאגר ישן — לבדוק שהסניף קיים — זהות הסניף הישן אינה חד משמעית; אין לשייך אוטומטית לעזריאלי",
     "earlyDropoff": false,
     "requiresEuroPallet": false,
     "needsMerchandiser": false,
@@ -11340,7 +11343,7 @@
     "chain": "הסטוק",
     "name": "הסטוק סניף מודיעין - עינב",
     "city": "מודיעין-מכבים-רעות",
-    "address": "קניון עזריאלי מודיעין",
+    "address": "מרכז עינב, מתחם רמי לוי, מודיעין",
     "phone": "",
     "region": "שרון ומרכז",
     "day": "ה",
@@ -11357,7 +11360,7 @@
     "returnsNote": "",
     "activeToday": false,
     "delivered": false,
-    "addressSource": "קובץ אקסל שהעלית"
+    "addressSource": "https://kbeauty.hastok-sale.com/branches.html"
   },
   {
     "id": "b-546",
@@ -14934,5 +14937,29 @@
     "activeToday": false,
     "delivered": false,
     "addressSource": "קובץ אקסל שהעלית"
+  },
+  {
+    "id": "b-hastok-modiin-azrieli",
+    "chain": "הסטוק",
+    "name": "הסטוק מודיעין - עזריאלי",
+    "city": "מודיעין-מכבים-רעות",
+    "address": "ערער 17, מרכז עזריאלי, מודיעין",
+    "phone": "",
+    "region": "שרון ומרכז",
+    "day": "ה",
+    "dayLabel": "חמישי",
+    "priority": 50,
+    "opening": "09:00",
+    "pallets": 0,
+    "verified": false,
+    "note": "כניסת ספקים ושעות מחסן טרם אומתו",
+    "earlyDropoff": false,
+    "requiresEuroPallet": false,
+    "needsMerchandiser": false,
+    "hasReturns": false,
+    "returnsNote": "",
+    "activeToday": false,
+    "delivered": false,
+    "addressSource": "https://kbeauty.hastok-sale.com/branches.html ; https://modiinapp.com/he/page/7570/"
   }
 ]

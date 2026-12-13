@@ -27,3 +27,10 @@ test('summary button keeps its short answer; readiness questions get the audit',
  assert.equal(isReadinessQuestion('סיכום'),false);
  for(const q of ['בדיקת מוכנות','מה לבדוק לפני יציאה','סיכונים']) assert.equal(isReadinessQuestion(q),true,q);
 });
+test('supplier GPS is the navigation target when saved',()=>{
+ const a={...s('א','מודיעין','לב העיר 2'),gps:'31.9010, 35.0100'},b={...s('ב','מודיעין','לב העיר 2'),gps:'31.8990,35.0200'};
+ assert.deepEqual(sharedDestinations([a,b]),[]);
+ const c={...s('ג','מודיעין','כתובת אחרת'),gps:'31.90101,35.01001'};
+ assert.deepEqual(sharedDestinations([a,c]),[a,c]);
+ assert.equal(destinationKey({...s('ד','חיפה','הנמל 3'),gps:'40.1,10.2'}),destinationKey(s('ה','חיפה','הנמל 3')));
+});

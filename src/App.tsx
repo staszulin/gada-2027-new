@@ -5399,6 +5399,7 @@ function WeekTable(props: {
   onRoute: (d: DayCode) => void;
 }) {
   const { dayOrders, cheetahOrders, branchById, zoneOf } = props;
+  const [mobileDay, setMobileDay] = useState<DayCode | 'cheetah' | 'all'>('all');
   const [dragId, setDragId] = useState<string | null>(null);
   const drop = (e: React.DragEvent, day: DayCode | null) => { e.preventDefault(); if (dragId) props.onMove(dragId,day); setDragId(null); };
   const zoneRank = (o: WeeklyOrder) => ZONES.findIndex((z) => z.id === zoneOf(o));
@@ -5419,7 +5420,8 @@ function WeekTable(props: {
     ...DAYS_LIST.map((d) => ({ key: d as string, day: d as DayCode | null, orders: sortStops(dayOrders.filter((o) => o.day === d)) })),
     { key: 'cheetah', day: null as DayCode | null, orders: sortStops(cheetahOrders) },
   ];
-  const rows = Math.max(1, ...cols.map((c) => c.orders.length));
+  const visibleCols = mobileDay === "all" ? cols : cols.filter(c=>c.key===mobileDay);
+  const rows = Math.max(1, ...visibleCols.map((c) => c.orders.length));
   const alerts = cols.flatMap(c => { if (!c.day) return []; const pending = c.orders.filter(o=>!o.delivered&&!o.status); const main = palletsOf(pending.filter(o=>truckOf(o)==='main')); const contractor = palletsOf(pending.filter(o=>truckOf(o)==='contractor')); const messages:string[]=[]; if(main>10) messages.push(`${DAY_SHORT_LABELS[c.day]}: ראשית ${main}/10 משטחים — ${props.contractorOn(c.day) ? 'בדוק העברה לקבלן או ליום אחר' : 'שקול להזמין קבלן או לשנות יום'}`); if(contractor>10) messages.push(`${DAY_SHORT_LABELS[c.day]}: קבלן ${contractor}/10 משטחים — נדרש שינוי שיבוץ`); if(contractor>0&&!props.contractorOn(c.day)) messages.push(`${DAY_SHORT_LABELS[c.day]}: קיימות הזמנות לקבלן ללא משאית פעילה`); return messages; });
   const missingAddress = [...dayOrders,...cheetahOrders].filter(o=>!o.delivered&&!o.status&&!branchById.get(o.branchId)?.address?.trim()).length;
   const cell = (o: WeeklyOrder | undefined, cheetah: boolean, k: string) => {
@@ -5451,11 +5453,12 @@ function WeekTable(props: {
   return (
     <div className="card tt-card">
       {(alerts.length > 0 || missingAddress > 0) && <aside className="tt-board-alerts" role="status"><strong>בדיקות לפני יציאה</strong>{alerts.map(msg=><div key={msg}>{msg}</div>)}{missingAddress>0 && <div>{missingAddress} הזמנות ללא כתובת מלאה — יש להשלים לפני תכנון המסלול</div>}</aside>}
-      <div className="tt-board-scroll"><table className="tt tt-board" dir="rtl">
+      <div className="tt-day-picker" aria-label="בחירת יום לתצוגה">{[{key:"all",label:"כל השבוע"},...DAYS_LIST.map(d=>({key:d,label:DAY_SHORT_LABELS[d]})),{key:"cheetah",label:"צ׳יטה"}].map(d=><button key={d.key} type="button" aria-pressed={mobileDay===d.key} onClick={()=>setMobileDay(d.key as DayCode | "cheetah" | "all")}>{d.label}</button>)}</div>
+      <div className={`tt-board-scroll ${mobileDay !== "all" ? "tt-single-day" : ""}`}><table className="tt tt-board" dir="rtl">
         <thead>
           <tr>
             <th scope="col" className="tt-board-index">מס׳</th>
-            {cols.map((c) => {
+            {visibleCols.map((c) => {
               if (!c.day) {
                 return (
                   <th key={c.key} className="tt-ch" onDragOver={e => {if(dragId)e.preventDefault();}} onDrop={e => drop(e,null)}>
@@ -5506,10 +5509,10 @@ function WeekTable(props: {
         </thead>
         <tbody>
           {Array.from({ length: rows }, (_, i) => (
-            <tr key={i}><th scope="row" className="tt-board-index">{i + 1}</th>{cols.map((c) => { const node = cell(c.orders[i], !c.day, `${c.key}-${i}`); return React.cloneElement(node, {onDragOver:(e:React.DragEvent)=>{if(dragId)e.preventDefault();},onDrop:(e:React.DragEvent)=>drop(e,c.day)}); })}</tr>
+            <tr key={i}><th scope="row" className="tt-board-index">{i + 1}</th>{visibleCols.map((c) => { const node = cell(c.orders[i], !c.day, `${c.key}-${i}`); return React.cloneElement(node, {onDragOver:(e:React.DragEvent)=>{if(dragId)e.preventDefault();},onDrop:(e:React.DragEvent)=>drop(e,c.day)}); })}</tr>
           ))}
         </tbody>
-        <tfoot><tr><th scope="row">+</th>{cols.map(c=><td key={c.key}><button type="button" className="tt-add" onClick={()=>props.onAdd(c.day)}>+ הוסף הזמנה</button></td>)}</tr><tr><th scope="row">סה״כ</th>{cols.map(c => <td key={c.key}>{c.day ? `${palletsOf(c.orders)} משטחים` : `${c.orders.length} הזמנות`}</td>)}</tr></tfoot>
+        <tfoot><tr><th scope="row">+</th>{visibleCols.map(c=><td key={c.key}><button type="button" className="tt-add" onClick={()=>props.onAdd(c.day)}>+ הוסף הזמנה</button></td>)}</tr><tr><th scope="row">סה״כ</th>{visibleCols.map(c => <td key={c.key}>{c.day ? `${palletsOf(c.orders)} משטחים` : `${c.orders.length} הזמנות`}</td>)}</tr></tfoot>
       </table></div>
       <div className="tt-legend">
         לחיצה על סניף פותחת עריכה (יום, משאית, כמות, צ'יטה) • <span className="tt-lg-c">סגול = משאית קבלן</span> • <span className="tt-lg-ch">כתום = צ'יטה</span>

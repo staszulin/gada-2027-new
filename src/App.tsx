@@ -4622,6 +4622,10 @@ function MainApp() {
                               {b.phone ? `טל׳ ${b.phone} • ` : ''}
                               {b.earlyDropoff
                                 ? 'השארה מוקדמת בלי חתימה'
+                                : b.arriveFrom
+                                ? arrivesBeforeOpen
+                                  ? `מגיע ${arrive}, קבלת ספקים מ-${b.arriveFrom}: פורקים ב-${eta}`
+                                  : `קבלת ספקים מ-${b.arriveFrom} (החנות נפתחת ב-${b.opening})`
                                 : arrivesBeforeOpen
                                 ? `מגיע ${arrive}, הסניף נפתח ב-${b.opening}: פורקים ב-${eta}`
                                 : `פתוח בהגעה (נפתח ב-${b.opening})`}
@@ -4647,10 +4651,10 @@ function MainApp() {
                                   ))}
                                 </div>
                               </div>
-                              <div className="se-row"><span>שעת הגעה</span>
+                              <div className="se-row"><span>קבלת ספקים מ־</span>
                                 <div className="se-inline">
                                   <input type="time" value={b.arriveFrom || ''} onChange={(e) => patchBranch(b.id, { arriveFrom: e.target.value })} />
-                                  {b.arriveFrom ? <button type="button" onClick={() => patchBranch(b.id, { arriveFrom: '' })}>בכל עת</button> : <em>בכל עת</em>}
+                                  {b.arriveFrom ? <button type="button" onClick={() => patchBranch(b.id, { arriveFrom: '' })}>לפי פתיחה</button> : <em>לפי שעת הפתיחה</em>}
                                 </div>
                               </div>
                               <div className="se-row"><span>משך עצירה</span>

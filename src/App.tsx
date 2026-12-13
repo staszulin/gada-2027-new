@@ -1873,7 +1873,7 @@ function MainApp() {
 
   async function writeCloudBackup(code: string, key: string) {
     const { branches: bs, weeklyOrders: os } = stateRef.current;
-    if (bs.length === 0) return;
+    if (bs.length === 0) throw new Error('אין סניפים לגיבוי');
     const res = await fetch(`${FB_URL}/${code}__backups/${key}.json`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -2897,14 +2897,17 @@ function MainApp() {
       let rawBranches: unknown;
       let rawOrders: unknown = [];
       if (Array.isArray(data)) {
+        if (weeklyOrders.length > 0) throw new Error('גיבוי סניפים בלבד אינו מתאים לשחזור כשיש הזמנות קיימות');
         rawBranches = data;
       } else if (data && typeof data === 'object') {
         rawBranches = (data as Record<string, unknown>).branches;
-        rawOrders = (data as Record<string, unknown>).weeklyOrders ?? [];
+        rawOrders = (data as Record<string, unknown>).weeklyOrders;
       }
       if (!Array.isArray(rawBranches) || rawBranches.length === 0) {
         throw new Error('הקובץ לא מכיל רשימת סניפים תקינה');
       }
+      if (!Array.isArray(rawOrders)) throw new Error('רשימת ההזמנות אינה תקינה');
+      if ([...rawBranches, ...rawOrders].some(item => !item || typeof item !== 'object' || Array.isArray(item))) throw new Error('הגיבוי מכיל רשומות פגומות');
       const importedBranches = rawBranches.map((item, i) =>
         normalizeBranch((item || {}) as Record<string, unknown>, i)
       );
@@ -2935,6 +2938,12 @@ function MainApp() {
 
   async function confirmImport() {
     if (!pendingImport) return;
+    try {
+      exportJsonBackup();
+    } catch {
+      setImportMsg({ ok: false, text: 'לא ניתן ליצור גיבוי מקומי לפני שחזור. השחזור נעצר.' });
+      return;
+    }
     if (syncCode) {
       // safety copy of what is there now, so the restore itself can be undone
       const now = new Date();
@@ -2942,7 +2951,8 @@ function MainApp() {
       try {
         await writeCloudBackup(syncCode, `${israelDate(now)}-before-restore-${hm}`);
       } catch {
-        // no signal: the restore still goes ahead, the daily backups stay as they are
+        setImportMsg({ ok: false, text: 'גיבוי הבטיחות בענן נכשל. השחזור נעצר כדי להגן על הנתונים. נסה שוב לאחר חיבור תקין.' });
+        return;
       }
     }
     setBranches(pendingImport.branches);
@@ -4751,7 +4761,7 @@ function MainApp() {
                 </label>
               </div>
 
-              <DispatchCopilot day={selectedDay} truck={selectedTruck === 'main' ? 'ראשית' : 'קבלן'} pallets={totalPalletsInRoute} km={smartRoute.totalKm} returns={returnStopsInRoute} nextDay={stopsWithEta.some(st=>st.dayOffset>0)} stops={stopsWithEta.map(st=>({name:st.branch.name,address:st.branch.address || '',eta:st.eta,wait:st.waitMins,euro:!!st.branch.requiresEuroPallet,merch:!!st.branch.needsMerchandiser}))} />
+              <DispatchCopilot day={selectedDay} truck={selectedTruck === 'main' ? 'ראשית' : 'קבלן'} pallets={totalPalletsInRoute} km={smartRoute.totalKm} returns={returnStopsInRoute} nextDay={stopsWithEta.some(st=>st.dayOffset>0)} stops={stopsWithEta.map(st=>({name:st.branch.name,city:st.branch.city || '',address:st.branch.address || '',eta:st.eta,wait:st.waitMins,euro:!!st.branch.requiresEuroPallet,merch:!!st.branch.needsMerchandiser}))} />
               <div className="agent-box">
                 <div className="agent-title">🧠 המלצת הסוכן החכם לקו זה:</div>
                 <div>

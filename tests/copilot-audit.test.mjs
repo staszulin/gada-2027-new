@@ -1,0 +1,29 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {destinationKey, sharedDestinations, isReadinessQuestion} from '../src/copilotAudit.ts';
+const s=(name,city,address)=>({name,city,address});
+test('same street in different cities is not a shared destination',()=>{
+ assert.deepEqual(sharedDestinations([s('א','קצרין','הרצל 1'),s('ב','מודיעין','הרצל 1')]),[]);
+});
+test('two branches sent to the same target are both reported',()=>{
+ const a=s('הסטוק מודיעין עזריאלי','מודיעין','לב העיר 2'),b=s('הסטוק מודיעין מתחם רמי לוי','מודיעין','לב העיר 2'),c=s('אחר','מודיעין','עמק החולה 5');
+ assert.deepEqual(sharedDestinations([a,b,c]),[a,b]);
+});
+test('duplicate record with the same name is reported',()=>{
+ const a=s('סניף','חיפה','הנמל 10'),b=s('סניף','חיפה','הנמל 10');
+ assert.equal(sharedDestinations([a,b]).length,2);
+});
+test('street prefix, punctuation and spacing are ignored',()=>{
+ assert.equal(destinationKey(s('א','תל אביב','רח׳ הרצל 5')),destinationKey(s('ב','תל-אביב','הרצל, 5')));
+ assert.equal(destinationKey(s('א','חיפה','רחוב הנמל 3')),destinationKey(s('ב','חיפה','הנמל 3')));
+ assert.notEqual(destinationKey(s('א','חיפה','הנמל 3')),destinationKey(s('ב','חיפה','הנמל 31')));
+});
+test('empty addresses are not grouped together',()=>{
+ assert.equal(destinationKey(s('א','חיפה','  ')),'');
+ assert.deepEqual(sharedDestinations([s('א','חיפה',''),s('ב','חיפה','')]),[]);
+});
+test('summary button keeps its short answer; readiness questions get the audit',()=>{
+ assert.equal(isReadinessQuestion('סיכום לפני יציאה'),false);
+ assert.equal(isReadinessQuestion('סיכום'),false);
+ for(const q of ['בדיקת מוכנות','מה לבדוק לפני יציאה','סיכונים']) assert.equal(isReadinessQuestion(q),true,q);
+});

@@ -18,5 +18,5 @@ jobs:
       - run: npm ci
       - run: npm audit --omit=dev --audit-level=high
       - run: npx tsc --noEmit
-      - run: node --experimental-strip-types --test tests/route-optimizer.test.mjs
+      - run: node --experimental-strip-types --test tests/*.test.mjs
       - run: npm run build

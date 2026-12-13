@@ -18,6 +18,7 @@ export type LegFn = (fromCity: string, toCity: string) => Leg;
 export type OptStop = {
   id: string;
   city: string;
+  place?: string; // neighbourhood inside the city, when known: used for distances instead of the city
   opening: string; // HH:MM
   arriveFrom?: string; // HH:MM, do not arrive before
   earlyDropoff: boolean; // may unload before opening, without a signature
@@ -93,10 +94,10 @@ export function evaluate<T extends OptStop>(order: T[], home: string, departMins
   let clock: Clock = { t: departMins, wait: 0, started: false, freeUntil: earliestReady(order) };
   let at = home;
   for (const s of order) {
-    const l = leg(at, s.city);
+    const l = leg(at, (s.place || s.city));
     km += l.km;
     clock = visit(clock, s, l.min);
-    at = s.city;
+    at = (s.place || s.city);
   }
   km += leg(at, home).km;
   return { km, waitMins: clock.wait };
@@ -115,11 +116,11 @@ export function optimizeRoute<T extends OptStop>(input: OptInput<T>): OptResult<
     freeUntil: earliestReady([...head, ...early, ...free, ...(last ? [last] : [])]),
   };
   for (const s of head) {
-    const l = leg(at, s.city);
+    const l = leg(at, (s.place || s.city));
     clock0 = visit(clock0, s, l.min);
-    at = s.city;
+    at = (s.place || s.city);
   }
-  const endCity = last ? last.city : home;
+  const endCity = last ? (last.place || last.city) : home;
   const nodes: T[] = [...early, ...free];
   const n = nodes.length;
 
@@ -143,9 +144,9 @@ function solveExact<T extends OptStop>(nodes: T[], nEarly: number, start: string
   const n = nodes.length;
   const full = (1 << n) - 1;
   const earlyMask = (1 << nEarly) - 1;
-  const fromStart = nodes.map((s) => leg(start, s.city));
-  const toEnd = nodes.map((s) => leg(s.city, endCity).km);
-  const between: Leg[][] = nodes.map((a) => nodes.map((b) => leg(a.city, b.city)));
+  const fromStart = nodes.map((s) => leg(start, (s.place || s.city)));
+  const toEnd = nodes.map((s) => leg((s.place || s.city), endCity).km);
+  const between: Leg[][] = nodes.map((a) => nodes.map((b) => leg((a.place || a.city), (b.place || b.city))));
 
   const size = (1 << n) * n;
   const km = new Float64Array(size).fill(Infinity);
@@ -225,10 +226,10 @@ function solveHeuristic<T extends OptStop>(nodes: T[], nEarly: number, start: st
     let at = start;
     let c = clock0;
     for (const s of arr) {
-      const l = leg(at, s.city);
+      const l = leg(at, (s.place || s.city));
       k += l.km;
       c = visit(c, s, l.min);
-      at = s.city;
+      at = (s.place || s.city);
     }
     return cost(k + leg(at, endCity).km, c.wait);
   };
@@ -247,10 +248,10 @@ function solveHeuristic<T extends OptStop>(nodes: T[], nEarly: number, start: st
   while (left.length) {
     const pool = left.some(isEarly) ? left.filter(isEarly) : left;
     let best = pool[0];
-    for (const s of pool) if (leg(at, s.city).km < leg(at, best.city).km) best = s;
+    for (const s of pool) if (leg(at, (s.place || s.city)).km < leg(at, (best.place || best.city)).km) best = s;
     order.push(best);
     left.splice(left.indexOf(best), 1);
-    at = best.city;
+    at = (best.place || best.city);
   }
 
   let cur = pathKm(order);

@@ -16,6 +16,8 @@ test('duplicate record with the same name is reported',()=>{
 test('street prefix, punctuation and spacing are ignored',()=>{
  assert.equal(destinationKey(s('א','תל אביב','רח׳ הרצל 5')),destinationKey(s('ב','תל-אביב','הרצל, 5')));
  assert.equal(destinationKey(s('א','חיפה','רחוב הנמל 3')),destinationKey(s('ב','חיפה','הנמל 3')));
+ assert.equal(destinationKey(s('א','בית שמש',"שד' יגאל אלון 6")),destinationKey(s('ב','בית שמש','יגאל אלון 6')));
+ assert.equal(destinationKey(s('א','שדרות','שדרות ירושלים 4')),destinationKey(s('ב','שדרות','ירושלים 4')));
  assert.notEqual(destinationKey(s('א','חיפה','הנמל 3')),destinationKey(s('ב','חיפה','הנמל 31')));
 });
 test('empty addresses are not grouped together',()=>{

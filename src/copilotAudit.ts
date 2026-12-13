@@ -11,7 +11,7 @@ export function gpsKey(value?: string): string {
 
 // The navigation target is the supplier GPS point when one is saved, otherwise the address in its city
 // (see getBranchQuery / buildWazeLinkForBranch in App.tsx). GPS points within about 10 m count as the same place.
-// Street prefixes, punctuation and spacing are ignored. An empty address has no key: it is reported as missing elsewhere.
+// Street prefixes (רחוב, רח׳, שדרות, שד׳), punctuation and spacing are ignored. An empty address has no key: it is reported as missing elsewhere.
 export function destinationKey(s: AuditStop): string {
   const gps = gpsKey(s.gps);
   if (gps) return gps;
@@ -19,7 +19,7 @@ export function destinationKey(s: AuditStop): string {
   if (!address) return '';
   const norm = (t: string) => t
     .replace(/[֑-ׇ]/g, '')
-    .replace(/(^|[\s,])(רחוב|רח['׳.]?)(?=\s)/g, '$1')
+    .replace(/(^|[\s,])(רחוב|רח['׳.]?|שדרות|שד['׳.])(?=\s)/g, '$1')
     .replace(/[\s,.'"״׳\-–]+/g, '');
   return norm(s.city || '') + '|' + norm(address);
 }

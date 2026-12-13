@@ -19,7 +19,7 @@ export type OptStop = {
   id: string;
   city: string;
   opening: string; // HH:MM
-  arriveFrom?: string; // HH:MM, do not arrive before
+  arriveFrom?: string; // HH:MM, supplier receiving starts (replaces the store opening)
   earlyDropoff: boolean; // may unload before opening, without a signature
   stopMinutes?: number;
 };
@@ -55,11 +55,14 @@ function toMins(hhmm: string | undefined, fallback: number): number {
 // freeUntil: before the first stop, waiting up to this time costs nothing (leave later instead)
 type Clock = { t: number; wait: number; started: boolean; freeUntil: number };
 
-/** When unloading can start at this stop: its "arrive from" time, and its opening unless early drop-off is approved. */
+/**
+ * When unloading can start at this stop. A saved supplier receiving time ("arrive from") is the
+ * warehouse's own hour and wins over the store's opening, earlier or later. Without one: the opening,
+ * or any time when early drop-off without a signature is approved.
+ */
 export function readyAt(s: OptStop): number {
-  const from = s.arriveFrom ? toMins(s.arriveFrom, 0) : 0;
-  const open = s.earlyDropoff ? 0 : toMins(s.opening, 480);
-  return Math.max(from, open);
+  if (s.arriveFrom && /^\d{1,2}:\d{2}$/.test(s.arriveFrom)) return toMins(s.arriveFrom, 0);
+  return s.earlyDropoff ? 0 : toMins(s.opening, 480);
 }
 
 function earliestReady(stops: OptStop[]): number {

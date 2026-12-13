@@ -525,3 +525,18 @@ input[type='time'] { text-align: right; }
 .ph-img img { max-width: 100%; max-height: 64vh; object-fit: contain; display: block; }
 .ph-actions { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
 .ph-toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 2200; background: #1b1b22; color: #f5d77a; border: 1px solid rgba(212,175,55,.45); padding: 10px 16px; border-radius: 999px; font-size: 14px; box-shadow: 0 8px 24px rgba(0,0,0,.5); max-width: 92vw; text-align: center; }
+
+/* Weekly dispatch board: preserve readable addresses on small screens. */
+.tt-board-scroll{overflow-x:auto;max-width:100%;overscroll-behavior-inline:contain}
+.tt.tt-board{min-width:1050px;width:100%;table-layout:fixed;border-collapse:collapse}
+.tt.tt-board .tt-board-index{width:38px;text-align:center;vertical-align:middle;font-variant-numeric:tabular-nums}
+.tt.tt-board td{vertical-align:top}
+.tt.tt-board .tt-stop{display:grid;grid-template-columns:minmax(0,1fr) 28px;gap:4px 6px;text-align:right;padding:9px 7px;width:100%;min-height:88px;white-space:normal}
+.tt-board-name,.tt-board-address{display:block;grid-column:1;overflow-wrap:anywhere;white-space:normal;line-height:1.35;font-size:14px;font-weight:700}
+.tt-board-address{font-size:14px;font-weight:600;grid-row:2}
+.tt.tt-board .tt-meta{grid-column:2;grid-row:1 / span 2;display:flex;flex-direction:column;align-items:center;gap:2px}
+.tt-board-qty{display:block;line-height:1;background:none!important;padding:0!important}
+.tt-board-notes{grid-column:1 / -1;color:#b91c1c;background:#fff1f2;border-radius:4px;padding:3px 5px;font-size:12px;font-weight:700;white-space:normal;overflow-wrap:anywhere}
+.tt-board-notes:empty{display:none}
+.tt.tt-board tfoot td,.tt.tt-board tfoot th{font-size:13px;font-weight:700;text-align:center;padding:9px 3px}
+@media print{.tt-board-scroll{overflow:visible}.tt.tt-board{min-width:0}.tt.tt-board .tt-stop{padding:3px;min-height:0;grid-template-columns:minmax(0,1fr) 22px}.tt-board-name,.tt-board-address{font-size:10px}.tt-board-notes{font-size:9px}.tt-board-qty svg{width:20px;height:20px}}

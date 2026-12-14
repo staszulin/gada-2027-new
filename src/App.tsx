@@ -5,7 +5,7 @@ import branchesData from './branches.json';
 import { evaluate, optimizeRoute, readyAt, type Leg, type LegFn } from './routeOptimizer';
 import { useRoadLegs } from './roadLegs';
 import { auditAddresses } from './addressAudit';
-import { fixHastokModiin, HASTOK_AZRIELI_ID, HASTOK_EINAV_ID, mergeDuplicateBranches, moveOrdersOfMergedBranches } from './branchFixes';
+import { fixHastokModiin, HASTOK_AZRIELI_ID, HASTOK_EINAV_ID, mergeDuplicateBranches, moveOrdersOfMergedBranches, removeEmptyPlaceholders } from './branchFixes';
 import './index.css';
 
 export type DayCode = 'א' | 'ב' | 'ג' | 'ד' | 'ה';
@@ -1491,6 +1491,13 @@ function MainApp() {
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('off');
   const [syncMsg, setSyncMsg] = useState<string>('');
   const [lastSyncOkAt, setLastSyncOkAt] = useState<number | null>(null);
+  // drop the old city-level records with no address (see EMPTY_PLACEHOLDERS); a branch with an open order stays.
+  // With the cloud on, wait for the first good sync, so orders from other phones are already here.
+  useEffect(() => {
+    if (syncCode && lastSyncOkAt === null) return;
+    const kept = removeEmptyPlaceholders(branches, weeklyOrders);
+    if (kept) setBranches(kept);
+  }, [branches, weeklyOrders, syncCode, lastSyncOkAt]);
   const [cloudBackups, setCloudBackups] = useState<string[] | null>(null);
   const [cloudBackupMsg, setCloudBackupMsg] = useState<string>('');
   const remoteB = useRef<Record<string, string>>({});

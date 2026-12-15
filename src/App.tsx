@@ -3001,6 +3001,54 @@ function MainApp() {
     );
   }
 
+  function isClosingDayOrder(order: WeeklyOrder, day: DayCode, today: string) {
+    return order.day === day && !order.jerHold && !order.cheetah && (!order.dueDate || order.dueDate <= today);
+  }
+
+  function isClosedOrder(order: WeeklyOrder) {
+    return order.delivered || order.status === 'done' || order.status === 'failed';
+  }
+
+  const closingDayOrders = dayOrders.filter((o) => isClosingDayOrder(o, selectedDay, israelDate()));
+  const closingDayOpenCount = closingDayOrders.filter((o) => !isClosedOrder(o)).length;
+
+  function markClosingDayDelivered() {
+    const day = selectedDay;
+    const today = israelDate();
+    const ids = new Set(closingDayOrders.filter((o) => !isClosedOrder(o)).map((o) => o.id));
+    if (!ids.size || !window.confirm(`לסמן ${ids.size} הזמנות פתוחות ביום ${DAY_SHORT_LABELS[day]} כסופקו? הזמנות שסומנו לא סופק לא ישתנו.`)) return;
+    const at = nowHHMM();
+    setWeeklyOrders((prev) =>
+      prev.map((o) =>
+        ids.has(o.id) && isClosingDayOrder(o, day, today) && !isClosedOrder(o)
+          ? { ...o, delivered: true, status: 'done', statusAt: at, failReason: undefined }
+          : o
+      )
+    );
+  }
+
+  function clearClosingDay() {
+    const day = selectedDay;
+    const today = israelDate();
+    if (!closingDayOrders.length || closingDayOpenCount) return;
+    const ids = new Set(closingDayOrders.map((o) => o.id));
+    const failedCount = closingDayOrders.filter((o) => o.status === 'failed').length;
+    const failureText = failedCount ? ` כולל ${failedCount} שסומנו לא סופק.` : '';
+    if (!window.confirm(`למחוק רק את ${ids.size} ההזמנות הסגורות ביום ${DAY_SHORT_LABELS[day]}?${failureText} שאר הימים לא ישתנו. המחיקה לא ניתנת לביטול.`)) return;
+    const canRemove = (o: WeeklyOrder) => ids.has(o.id) && isClosingDayOrder(o, day, today) && isClosedOrder(o);
+    const remainingOrders = weeklyOrders.filter((o) => !canRemove(o));
+    const affectedBranches = new Set(closingDayOrders.map((o) => o.branchId));
+    setWeeklyOrders((prev) => prev.filter((o) => !canRemove(o)));
+    setBranches((prev) =>
+      prev.map((b) => {
+        if (!affectedBranches.has(b.id)) return b;
+        const remaining = remainingOrders.filter((o) => o.branchId === b.id);
+        if (!remaining.length) return { ...b, activeToday: false, delivered: false, pallets: 0 };
+        return { ...b, pallets: remaining.reduce((sum, o) => sum + o.pallets, 0) };
+      })
+    );
+  }
+
   const dayBranchesAll = useMemo(
     () => branches.filter((b) => b.day === selectedDay),
     [branches, selectedDay]
@@ -3924,6 +3972,29 @@ function MainApp() {
                 </div>
               )}
             </form>
+
+            {dayOrders.length > 0 && (
+              <details className="live-match-box">
+                <summary>סגירת יום חלוקה</summary>
+                <label>
+                  בחר יום{' '}
+                  <select value={selectedDay} onChange={(e) => handleDayChange(e.target.value as DayCode)}>
+                    {DAYS_LIST.map((day) => <option key={day} value={day}>{DAY_SHORT_LABELS[day]}</option>)}
+                  </select>
+                </label>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+                  <button type="button" className="btn btn-sm btn-done" disabled={!closingDayOpenCount} onClick={markClosingDayDelivered}>
+                    סמן את כל הפתוחות כסופקו
+                  </button>
+                  <button type="button" className="btn btn-sm btn-del" disabled={!closingDayOrders.length || closingDayOpenCount > 0} onClick={clearClosingDay}>
+                    נקה רק את יום {DAY_SHORT_LABELS[selectedDay]}
+                  </button>
+                </div>
+                {!closingDayOrders.length ? <small>אין הזמנות לסגירה ביום הזה.</small> : closingDayOpenCount > 0 && (
+                  <small>אפשר לנקות את היום אחרי שכל ההזמנות בו סומנו סופק או לא סופק.</small>
+                )}
+              </details>
+            )}
 
             <div className="week-switch" role="tablist">
               <button type="button" role="tab" aria-selected={weekView === 'board'} className={weekView === 'board' ? 'on' : ''} onClick={() => setWeekView('board')}>

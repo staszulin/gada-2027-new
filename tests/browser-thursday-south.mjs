@@ -1,4 +1,4 @@
-// Browser check: south on Thursday only with approval; Jerusalem stays blocked. Run against `vite preview` on port 4173 (DESK=1 for desktop).
+// Browser check: south on Thursday only with approval; Jerusalem too. Run against `vite preview` on port 4173 (DESK=1 for desktop).
 import { chromium, devices } from 'playwright';
 import assert from 'node:assert/strict';
 const br=(id,name,city)=>({id,chain:'בדיקה',name,city,address:'רחוב 1',phone:'',region:'',day:'ג',dayLabel:'',priority:1,opening:'08:00',pallets:1,verified:false,note:'',earlyDropoff:false,requiresEuroPallet:false,needsMerchandiser:false,hasReturns:false,returnsNote:'',activeToday:true,delivered:false});
@@ -31,7 +31,7 @@ answer=false; await thuChip().click(); await page.waitForTimeout(300);
 assert.equal((await local('os')).day,'ג','declined stays'); console.log('declined → stays on',(await local('os')).day);
 answer=true; await thuChip().click(); await page.waitForTimeout(300);
 let o=await local('os'); console.log('approved →',o.day,'thuOk',o.thuOk); assert.equal(o.day,'ה'); assert.equal(o.thuOk,true);
-assert.match(dialogs[0],/לאשר יציאה חריגה לדרום ביום חמישי/);
+assert.match(dialogs[0],/לאשר יציאה חריגה ביום חמישי/);
 await page.locator('.order-sheet .sheet-x').click().catch(()=>{});
 await page.waitForTimeout(3000);
 console.log('cloud order:',JSON.stringify({day:db.gadaRoute['gada-test1'].o.os.day,thuOk:db.gadaRoute['gada-test1'].o.os.thuOk}));
@@ -39,8 +39,10 @@ assert.equal(db.gadaRoute['gada-test1'].o.os.thuOk,true);
 // reopen: auto-mover must not move it back
 await page.reload({waitUntil:'domcontentloaded'}); await page.getByRole('button',{name:'גיבוי',exact:true}).click(); await page.getByText('🟢 מסונכרן').waitFor({timeout:30000}); await page.waitForTimeout(2000);
 o=await local('os'); console.log('after reopen →',o.day,'thuOk',o.thuOk); assert.equal(o.day,'ה');
-// Jerusalem stays blocked on Thursday
-await page.locator('.order-sheet .sheet-x').click().catch(()=>{}); await openSheet('סניף ירושלים בדיקה'); console.log('jerusalem thu chip enabled:',await thuChip().isEnabled()); assert.equal(await thuChip().isEnabled(),false); await page.locator('.order-sheet .sheet-x').click().catch(()=>{});
+// Jerusalem too on Thursday
+await page.locator('.order-sheet .sheet-x').click().catch(()=>{}); await openSheet('סניף ירושלים בדיקה'); console.log('jerusalem thu chip enabled:',await thuChip().isEnabled()); assert.equal(await thuChip().isEnabled(),true);
+answer=false; await thuChip().click(); await page.waitForTimeout(300); let oj=await local('oj'); console.log('jerusalem declined →',oj.day,'jerHold',oj.jerHold); assert.notEqual(oj.day==='ה'&&!oj.jerHold,true);
+answer=true; await thuChip().click(); await page.waitForTimeout(300); oj=await local('oj'); console.log('jerusalem approved →',oj.day,'thuOk',oj.thuOk,'jerHold',oj.jerHold); assert.equal(oj.day,'ה'); assert.equal(oj.thuOk,true); assert.ok(!oj.jerHold); await page.locator('.order-sheet .sheet-x').click().catch(()=>{});
 // move south back to Wednesday clears approval
 await openSheet('סניף דרום בדיקה');
 await page.locator('.os-label:text-is("יום") + .os-chips').locator('button').filter({hasText:/רביעי|^ד$/}).click(); await page.waitForTimeout(300);
@@ -51,5 +53,6 @@ await page.reload({waitUntil:'domcontentloaded'}); await page.waitForTimeout(500
 console.log('unapproved south on Thursday →',(await local('os2'))?.day);
 assert.notEqual((await local('os2')).day,'ה');
 console.log('cloud after move:',JSON.stringify(db.gadaRoute['gada-test1'].o.os.thuOk),'| branch fixed day:',db.gadaRoute['gada-test1'].b.s1.day); assert.equal(db.gadaRoute['gada-test1'].o.os.thuOk,undefined); assert.equal(db.gadaRoute['gada-test1'].b.s1.day,'ג');
+await page.reload({waitUntil:'domcontentloaded'}); await page.waitForTimeout(4000); const oj2=await local('oj'); console.log('jerusalem after reopen →',oj2.day,'thuOk',oj2.thuOk,'jerHold',oj2.jerHold); assert.equal(oj2.day,'ה'); assert.ok(!oj2.jerHold); assert.equal(db.gadaRoute['gada-test1'].b.j1.day,'ג');
 assert.deepEqual(errors,[]); console.log('dialogs:',dialogs.length,'OK');
 await b.close();

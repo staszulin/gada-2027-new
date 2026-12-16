@@ -470,15 +470,15 @@ function isThursdayBlockedZone(z: ZoneId): boolean {
 function dayBlockedFor(b: Pick<Branch, 'city' | 'zone'> | undefined | null, day: DayCode): boolean {
   return day === 'ה' && !!b && isThursdayBlockedZone(zoneOfBranch(b));
 }
-// The only exception: a south order (near or far, never Jerusalem) may go out on Thursday once the
+// The only exception: a south (near or far) or Jerusalem order may go out on Thursday once the
 // manager approves it. Branches keep their fixed day; only that order is marked (thuOk).
 function thursdaySouthNeedsApproval(b: Pick<Branch, 'city' | 'zone'> | undefined | null, day: DayCode): boolean {
   if (day !== 'ה' || !b) return false;
   const z = zoneOfBranch(b);
-  return z === 'south' || z === 'far';
+  return z === 'south' || z === 'far' || z === 'jer';
 }
 const THURSDAY_SOUTH_CONFIRM =
-  'ביום חמישי לא יוצאים לדרום.\n\nלאשר יציאה חריגה לדרום ביום חמישי עבור ההזמנה הזו בלבד?';
+  'ביום חמישי לא יוצאים לדרום ולירושלים.\n\nלאשר יציאה חריגה ביום חמישי עבור ההזמנה הזו בלבד?';
 function safeDayFor(b: Pick<Branch, 'city' | 'zone'>, day: DayCode): DayCode {
   return dayBlockedFor(b, day) ? planDayOfCity(b.city, zoneOfBranch(b)) : day;
 }
@@ -2603,22 +2603,23 @@ function MainApp() {
     }
   }
 
-  function changeOrderDay(orderId: string, day: DayCode) {
+  function changeOrderDay(orderId: string, day: DayCode): boolean {
     const ord = weeklyOrders.find((o) => o.id === orderId);
     const b = ord ? branches.find((x) => x.id === ord.branchId) || { city: ord.city, zone: undefined } : null;
-    if (!ord || ord.loaded || ord.delivered || ord.status) return;
+    if (!ord || ord.loaded || ord.delivered || ord.status) return false;
     let thuOk: true | undefined;
     if (dayBlockedFor(b, day)) {
       if (!thursdaySouthNeedsApproval(b, day) || !window.confirm(THURSDAY_SOUTH_CONFIRM)) {
         setLastAssignedMsg('ביום חמישי לא יוצאים לדרום ולירושלים. ההזמנה נשארה ביום שלה');
         setLastAdded(null);
-        return;
+        return false;
       }
       thuOk = true;
     }
     setWeeklyOrders((prev) =>
       prev.map((o) => (o.id === orderId ? { ...o, day, thuOk, dueDate: undefined, truck: contractorOn(day) ? o.truck : undefined } : o))
     );
+    return true;
   }
 
   function resetOrderDay(orderId: string, branchDay: DayCode) {
@@ -3572,11 +3573,10 @@ function MainApp() {
                             key={d}
                             type="button"
                             disabled={blocked}
-                            title={blocked ? 'ביום חמישי לא יוצאים לדרום ולירושלים' : thursdaySouthNeedsApproval(bb, d) ? 'דרום ביום חמישי: רק באישור' : undefined}
+                            title={blocked ? 'ביום חמישי לא יוצאים לדרום ולירושלים' : thursdaySouthNeedsApproval(bb, d) ? 'דרום וירושלים ביום חמישי: רק באישור' : undefined}
                             className={`chip ${o.day === d && !o.jerHold ? 'on' : ''}`}
                             onClick={() => {
-                              changeOrderDay(o.id, d);
-                              if (o.jerHold) patchOrder(o.id, { jerHold: undefined, day: d, dueDate: undefined });
+                              if (changeOrderDay(o.id, d) && o.jerHold) patchOrder(o.id, { jerHold: undefined, day: d, dueDate: undefined });
                             }}
                           >
                             {DAY_SHORT_LABELS[d]}

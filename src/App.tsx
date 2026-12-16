@@ -350,6 +350,7 @@ const EXTRA_CITY_COORDS: Record<string, [number, number]> = {
   'קרני שומרון': [32.17, 35.1], 'רומת אל הייב': [32.86, 35.31], 'רמת ישי': [32.7, 35.17],
   'שוהם': [31.998, 34.95], 'שער בנימין': [31.88, 35.25], 'שפיים': [32.22, 34.84],
   'שפרעם': [32.806, 35.17], 'תל מונד': [32.255, 34.92],
+  'באקה אל גרבייה': [32.417, 35.04], 'טירת הכרמל': [32.76, 34.97], 'בני עייש': [31.787, 34.758],
 };
 
 function normCity(c: string): string {
@@ -362,6 +363,14 @@ function normCity(c: string): string {
 
 let NORM_COORDS: Record<string, [number, number]> | null = null;
 const COORDS_CACHE: Record<string, [number, number]> = {};
+
+function knownCityCoords(city: string): [number, number] | null {
+  if (!NORM_COORDS) getCoords('');
+  const n = normCity(city);
+  if (NORM_COORDS![n]) return NORM_COORDS![n];
+  const k = Object.keys(NORM_COORDS!).sort((a, b) => b.length - a.length).find((key) => key.length >= 3 && n.includes(key));
+  return k ? NORM_COORDS![k] : null;
+}
 
 function getCoords(city: string): [number, number] {
   const hit = COORDS_CACHE[city];
@@ -810,7 +819,17 @@ const ISRAEL_OUTLINE: [number, number][] = [
   [34.95, 32.82], [35.02, 32.85], [35.07, 32.95],
 ];
 
-type MapPoint = { id: string; label: string; city: string; color: string; num?: number };
+type MapPoint = { id: string; label: string; city: string; color: string; num?: number; gps?: string };
+
+// where a stop is drawn: the GPS point saved on the branch, else the centre of its city
+function pointCoords(pt: Pick<MapPoint, 'city' | 'gps'>): [number, number] {
+  const g = supplierCoordinates(pt.gps);
+  if (g) {
+    const [lat, lon] = g.split(',').map(Number);
+    return [lat, lon];
+  }
+  return getCoords(pt.city);
+}
 
 function SchematicMap({ points, showLine }: { points: MapPoint[]; showLine: boolean }) {
   const [active, setActive] = useState<string>('');
@@ -822,8 +841,9 @@ function SchematicMap({ points, showLine }: { points: MapPoint[]; showLine: bool
   ];
 
   const placed = points.map((pt, idx) => {
-    const [lat, lon] = getCoords(pt.city);
-    const dup = points.slice(0, idx).filter((o) => o.city === pt.city).length;
+    const [lat, lon] = pointCoords(pt);
+    const key = `${lat},${lon}`;
+    const dup = points.slice(0, idx).filter((o) => pointCoords(o).join(',') === key).length;
     const angle = dup * 2.4;
     const off = dup === 0 ? 0 : 0.012 + dup * 0.004;
     const [x, y] = proj(lat + Math.sin(angle) * off, lon + Math.cos(angle) * off);
@@ -907,9 +927,10 @@ function RouteMap({ points, showLine }: { points: MapPoint[]; showLine: boolean 
   const placed = useMemo(() => {
     const seen: Record<string, number> = {};
     return points.map((pt) => {
-      const [lat, lon] = getCoords(pt.city);
-      const dup = seen[pt.city] || 0;
-      seen[pt.city] = dup + 1;
+      const [lat, lon] = pointCoords(pt);
+      const key = `${lat},${lon}`;
+      const dup = seen[key] || 0;
+      seen[key] = dup + 1;
       const angle = dup * 2.4;
       const off = dup === 0 ? 0 : 0.006 + dup * 0.002;
       return { ...pt, ll: [lat + Math.sin(angle) * off, lon + Math.cos(angle) * off] as [number, number] };
@@ -4648,10 +4669,19 @@ function MainApp() {
                   id: b.id,
                   label: b.name,
                   city: b.city,
+                  gps: b.supplierGps,
                   num: idx + 1,
                   color: b.requiresEuroPallet ? '#dc2626' : b.earlyDropoff ? '#16a34a' : '#4a86ff',
                 }))}
               />
+              {(() => {
+                const lost = stopsWithEta.filter(({ branch: b }) => !supplierCoordinates(b.supplierGps) && !knownCityCoords(b.city));
+                return lost.length > 0 ? (
+                  <div className="address-check-note" role="alert">
+                    ⚠️ לא ידוע איפה {lost.map(({ branch: b }) => `${b.name} (${b.city || 'ללא עיר'})`).join(', ')} — המיקום במפה והמרחקים לא מדויקים. יש לשמור נקודת GPS בכרטיס הסניף.
+                  </div>
+                ) : null;
+              })()}
               {stopsWithEta.length === 0 && (
                 <div className="rh-empty">
                   {onlyActiveToday ? 'לא שובצו הזמנות ליום הזה.' : 'אין סניפים ליום הזה.'}
@@ -5266,6 +5296,7 @@ function MainApp() {
                   id: b.id,
                   label: b.name,
                   city: b.city,
+                  gps: b.supplierGps,
                   color:
                     { 'א': '#2563eb', 'ב': '#16a34a', 'ג': '#d97706', 'ד': '#7c3aed', 'ה': '#dc2626' }[b.day] || '#4a86ff',
                 }))}

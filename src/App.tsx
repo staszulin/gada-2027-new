@@ -71,6 +71,8 @@ export type WeeklyOrder = {
   jerHold?: boolean;
   // a south order the manager approved to go out on Thursday, as an exception
   thuOk?: boolean;
+  // manual place in the route: "day:truck:position", so it only counts on the day and truck it was set for
+  seq?: string;
   // sent with the Cheetah delivery company instead of a truck (usually a few cartons)
   cheetah?: boolean;
   cartons?: number;
@@ -702,6 +704,7 @@ function buildFullGoogleMapsRoute(stops: Branch[]): string {
 
 type SmartRouteResult = {
   ordered: Branch[];
+  manual?: boolean;
   startReason: string;
   endReason: string;
   totalKm: number;
@@ -1086,6 +1089,7 @@ function normalizeOrderRemote(r: Record<string, unknown>, i: number): WeeklyOrde
     early: typeof r.early === 'boolean' ? r.early : undefined,
     jerHold: r.jerHold ? true : undefined,
     thuOk: r.thuOk ? true : undefined,
+    seq: typeof r.seq === 'string' && /^.+:(main|contractor):\d+$/.test(r.seq) ? r.seq : undefined,
     cheetah: r.cheetah ? true : undefined,
     cartons: Number(r.cartons) > 0 ? Number(r.cartons) : undefined,
     photo: /^p\d{8}-[a-z0-9]+$/.test(String(r.photo || '')) ? String(r.photo) : undefined,
@@ -3177,10 +3181,68 @@ function MainApp() {
   );
   const { leg, source: roadSource } = useRoadLegs(routeCities, getCoords, estimateLeg);
 
-  const smartRoute = useMemo(
+  const autoRoute = useMemo(
     () => buildSmartRoute(branchesForRouting, selectedDay, customStartId, customEndId, leg, parseTimeToMinutes(departureTime)),
     [branchesForRouting, selectedDay, customStartId, customEndId, leg, departureTime]
   );
+
+  // the order Stas set by hand for this day and truck (stops he did not place follow in the agent's order)
+  const manualSeq = useMemo(() => {
+    const m = new Map<string, number>();
+    const prefix = `${selectedDay}:${selectedTruck}:`;
+    dayOrders.forEach((o) => {
+      if (o.day !== selectedDay || truckOf(o) !== selectedTruck || !o.seq?.startsWith(prefix)) return;
+      const n = Number(o.seq.slice(prefix.length));
+      const cur = m.get(o.branchId);
+      if (cur === undefined || n < cur) m.set(o.branchId, n);
+    });
+    return m;
+  }, [dayOrders, selectedDay, selectedTruck]);
+
+  const smartRoute: SmartRouteResult = useMemo(() => {
+    if (manualSeq.size === 0) return autoRoute;
+    const agentIdx = new Map(autoRoute.ordered.map((b, i) => [b.id, i]));
+    const ordered = [...autoRoute.ordered].sort((a, b) => {
+      const sa = manualSeq.get(a.id);
+      const sb = manualSeq.get(b.id);
+      if (sa !== undefined && sb !== undefined) return sa - sb;
+      if (sa !== undefined) return -1;
+      if (sb !== undefined) return 1;
+      return (agentIdx.get(a.id) || 0) - (agentIdx.get(b.id) || 0);
+    });
+    const km = Math.round(evaluate(ordered, HOME_CITY, parseTimeToMinutes(departureTime), leg).km);
+    return {
+      ...autoRoute,
+      ordered,
+      manual: true,
+      totalKm: km,
+      savedKm: 0,
+      startReason: ordered.length ? `סידור ידני שלך: ${ordered[0].name}` : autoRoute.startReason,
+      endReason: ordered.length ? `סידור ידני שלך: ${ordered[ordered.length - 1].name}` : autoRoute.endReason,
+    };
+  }, [autoRoute, manualSeq, departureTime, leg]);
+
+  function moveRouteStop(branchId: string, dir: -1 | 1) {
+    const ids = smartRoute.ordered.map((b) => b.id);
+    const i = ids.indexOf(branchId);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= ids.length) return;
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+    const pos = new Map(ids.map((id, k) => [id, k + 1]));
+    setWeeklyOrders((prev) =>
+      prev.map((o) =>
+        o.day === selectedDay && truckOf(o) === selectedTruck && !o.jerHold && !o.cheetah && pos.has(o.branchId)
+          ? { ...o, seq: `${selectedDay}:${selectedTruck}:${pos.get(o.branchId)}` }
+          : o
+      )
+    );
+  }
+
+  function resetManualRoute() {
+    setWeeklyOrders((prev) =>
+      prev.map((o) => (o.day === selectedDay && truckOf(o) === selectedTruck && o.seq ? { ...o, seq: undefined } : o))
+    );
+  }
 
   const stopsWithEta = useMemo(() => {
     let currentMins = parseTimeToMinutes(departureTime);
@@ -4709,6 +4771,21 @@ function MainApp() {
                 </div>
               )}
               {stopsWithEta.length > 0 && (
+                <>
+                {stopsWithEta.length > 1 && (
+                  <div className="manual-route-bar">
+                    {smartRoute.manual ? (
+                      <>
+                        <span>✋ סידור ידני שלך (המרחק: ~{smartRoute.totalKm} ק״מ, לעומת ~{autoRoute.totalKm} ק״מ בסידור האוטומטי)</span>
+                        <button type="button" className="btn" onClick={resetManualRoute}>
+                          🔄 חזרה לסידור אוטומטי
+                        </button>
+                      </>
+                    ) : (
+                      <span>לשינוי הסדר: החצים ▲▼ ליד כל תחנה</span>
+                    )}
+                  </div>
+                )}
                 <div className="tl">
                   <div className="tl-row tl-start">
                     <div className="tl-badge tl-home">🏠</div>
@@ -4719,6 +4796,7 @@ function MainApp() {
                     const open = openStopId === b.id;
                     return (
                       <div key={b.id} className={`tl-item ${b.delivered ? 'tl-done' : ''} ${open ? 'tl-open' : ''}`}>
+                        <div className="tl-line">
                         <div
                           className="tl-row"
                           role="button"
@@ -4755,6 +4833,22 @@ function MainApp() {
                             {eta}
                             <small>{dayOffset > 0 ? 'למחרת' : `+${distFromPrevKm} ק״מ`}</small>
                           </div>
+                        </div>
+                          {dayStopOrders.has(b.id) && (
+                            <div className="tl-move">
+                              <button type="button" aria-label={`הקדם את ${b.name}`} disabled={idx === 0} onClick={() => moveRouteStop(b.id, -1)}>
+                                ▲
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`דחה את ${b.name}`}
+                                disabled={idx === stopsWithEta.length - 1}
+                                onClick={() => moveRouteStop(b.id, 1)}
+                              >
+                                ▼
+                              </button>
+                            </div>
+                          )}
                         </div>
                         {open && (
                           <div className="tl-detail">
@@ -4840,6 +4934,7 @@ function MainApp() {
                     <div className="tl-time">{routeTotals.endTime}</div>
                   </div>
                 </div>
+                </>
               )}
             </div>
             {stopsWithEta.length > 0 && (

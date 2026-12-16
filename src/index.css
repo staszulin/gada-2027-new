@@ -548,3 +548,12 @@ input[type='time'] { text-align: right; }
 .address-check-note { display: block; margin: 0 0 8px; color: #cbd5e1; }
 .address-issues { margin-top: 6px; padding: 6px 8px; border-radius: 8px; background: rgba(251,113,133,.12); border: 1px solid rgba(251,113,133,.4); color: #fecdd3; font-size: 13px; line-height: 1.45; }
 .address-issues b { display: block; color: #fde68a; }
+
+/* manual route order */
+.manual-route-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: space-between; margin: 8px 0; padding: 8px 12px; border-radius: 12px; background: var(--s2); color: var(--dim); font-size: 13px; }
+.manual-route-bar .btn { padding: 6px 12px; font-size: 13px; }
+.tl-line { display: flex; align-items: center; gap: 6px; }
+.tl-line > .tl-row { flex: 1 1 auto; min-width: 0; }
+.tl-move { flex: 0 0 auto; display: flex; flex-direction: column; gap: 4px; }
+.tl-move button { width: 40px; height: 32px; border-radius: 8px; border: 1px solid var(--line, #333); background: var(--s2); color: #fff; font-size: 14px; cursor: pointer; }
+.tl-move button:disabled { opacity: 0.3; cursor: default; }

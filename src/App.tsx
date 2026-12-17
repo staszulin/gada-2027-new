@@ -8,6 +8,7 @@ import { useRoadLegs } from './roadLegs';
 import { auditAddresses } from './addressAudit';
 import { fixHastokModiin, HASTOK_AZRIELI_ID, HASTOK_EINAV_ID } from './branchFixes';
 import { isShortMapsLink, parseGpsPoint } from './gpsInput';
+import { localPhone } from './driverLinks';
 import './index.css';
 
 export type DayCode = 'א' | 'ב' | 'ג' | 'ד' | 'ה';
@@ -41,6 +42,8 @@ export type Branch = {
   stopMinutes?: number;
   arriveFrom?: string;
   supplierGps?: string;
+  agentName?: string;
+  agentPhone?: string;
 };
 
 export type TruckId = 'main' | 'contractor';
@@ -267,6 +270,8 @@ function normalizeBranch(raw: Record<string, unknown>, idx: number): Branch {
     delivered: Boolean(raw.delivered),
     addressSource: String(raw.addressSource || ''),
     supplierGps: String(raw.supplierGps || ''),
+    agentName: String(raw.agentName || ''),
+    agentPhone: String(raw.agentPhone || ''),
     zone: ['north', 'sharon', 'center', 'jer', 'south', 'far'].includes(String(raw.zone)) ? (raw.zone as ZoneId) : undefined,
     stopType: raw.stopType === 'pickup' ? 'pickup' : 'delivery',
     stopPosition: raw.stopPosition === 'first' || raw.stopPosition === 'last' ? raw.stopPosition : 'auto',
@@ -2875,6 +2880,12 @@ function MainApp() {
     } else {
       normalized.supplierGps = '';
     }
+    normalized.agentName = (normalized.agentName || '').trim();
+    normalized.agentPhone = (normalized.agentPhone || '').trim();
+    if (normalized.agentPhone && !localPhone(normalized.agentPhone)) {
+      window.alert('הטלפון של הסוכן לא נראה כמו מספר ישראלי. אפשר לכתוב למשל 050-1234567.');
+      return;
+    }
 
     if (isAddingNew) {
       setBranches((prev) => [normalized, ...prev]);
@@ -3850,6 +3861,26 @@ function MainApp() {
                     type="time"
                     value={editingBranch.opening || '08:00'}
                     onChange={(e) => setEditingBranch({ ...editingBranch, opening: e.target.value })}
+                  />
+                </label>
+              </div>
+              <div className="grid-2">
+                <label>
+                  שם הסוכן (אופציונלי)
+                  <input
+                    value={editingBranch.agentName || ''}
+                    onChange={(e) => setEditingBranch({ ...editingBranch, agentName: e.target.value })}
+                    placeholder="שם הסוכן"
+                  />
+                </label>
+                <label>
+                  טלפון הסוכן – לנהג יופיע כפתור חייג לסוכן
+                  <input
+                    dir="ltr"
+                    type="tel"
+                    value={editingBranch.agentPhone || ''}
+                    onChange={(e) => setEditingBranch({ ...editingBranch, agentPhone: e.target.value })}
+                    placeholder="050-0000000"
                   />
                 </label>
               </div>

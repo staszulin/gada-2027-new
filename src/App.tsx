@@ -1,4 +1,5 @@
 import DispatchCopilot from './DispatchCopilot';
+import DriverContactRow from './DriverContactRow';
 import { belongsToDispatch, canChangeLoading } from './dispatchScope';
 import React, { Component, Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import branchesData from './branches.json';
@@ -5236,6 +5237,7 @@ function MainApp() {
                             Waze
                           </a>
                         </div>
+                        {st.status === 'open' && <DriverContactRow branch={st.branch} />}
                         {st.status === 'open' && failPickId !== st.branch.id && (
                           <div className="drv-actions">
                             <button type="button" className="btn drv-ok" onClick={() => setStopStatus(st.branch.id, 'done')}>

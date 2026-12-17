@@ -621,3 +621,14 @@ input[type='time'] { text-align: right; }
 .drv-tools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .drv-tools .btn { flex: 1 1 auto; min-height: 38px; font-size: 13px; color: var(--muted); }
 .drv-more.on { color: var(--accent2); border-color: rgba(74,134,255,.5); }
+
+/* loading: WhatsApp "delivery coordinated" to the branch contact */
+.load-item { border-top: 1px solid var(--line); }
+.load-item .load-row { border-top: 0; }
+.load-notify { padding: 0 6px 10px 46px; }
+.notify-btn { background: #1f7a4a; color: #fff; border-color: #1f7a4a; }
+.notify-btn.sent { background: transparent; color: #7ddca5; }
+.notify-none { color: #f0b35a; font-size: 12px; }
+.notify-all { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
+.notify-all.on { flex-direction: column; align-items: stretch; padding: 10px; border: 1px solid #1f7a4a; border-radius: 12px; background: rgba(31,122,74,.12); }
+.notify-all-btns { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

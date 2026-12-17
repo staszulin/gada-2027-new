@@ -90,3 +90,51 @@ export function agentContact(b: { agentName?: string; agentPhone?: string }): { 
   if (!phone) return null;
   return { name: (b.agentName || '').trim(), phone, display: raw };
 }
+
+// ---- Loading: tell the branch's contact person that the delivery is coordinated ----
+
+export type ContactRole = 'storekeeper' | 'manager';
+export const CONTACT_ROLE_LABELS: Record<ContactRole, string> = { storekeeper: 'מחסנאי', manager: 'מנהל סניף' };
+
+export type BranchContact = { name: string; role: string; phone: string; display: string; fromBranchPhone: boolean };
+
+/** Mobile numbers only (05x): WhatsApp can't reach a landline. */
+export function isMobile(local: string): boolean {
+  return /^05\d{8}$/.test(local);
+}
+
+/**
+ * Who gets the "delivery is coordinated" message: the contact saved on the branch card, and when none is
+ * saved, the branch's own phone only if it is a mobile number. Null when there is no number WhatsApp can reach.
+ */
+export function branchContact(b: {
+  contactName?: string;
+  contactPhone?: string;
+  contactRole?: string;
+  phone?: string;
+}): BranchContact | null {
+  const raw = (b.contactPhone || '').trim();
+  const local = raw ? localPhone(raw) : null;
+  const role = CONTACT_ROLE_LABELS[(b.contactRole as ContactRole) || 'storekeeper'] || CONTACT_ROLE_LABELS.storekeeper;
+  if (local) return { name: (b.contactName || '').trim(), role, phone: local, display: raw, fromBranchPhone: false };
+  const mobile = parsePhones(b.phone).find((p) => isMobile(p.phone));
+  if (mobile) return { name: '', role: 'טלפון הסניף', phone: mobile.phone, display: mobile.display, fromBranchPhone: true };
+  return null;
+}
+
+const DAY_NAMES = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
+
+/** "היום", "מחר" or "ביום ראשון": the delivery day as seen from today (0 = Sunday). */
+export function whenWord(deliveryDay: number, today: number): string {
+  if (deliveryDay === today) return 'היום';
+  if (deliveryDay === (today + 1) % 7) return 'מחר';
+  return `ביום ${DAY_NAMES[deliveryDay] || ''}`.trim();
+}
+
+/** The ready message. The sender can still change it in WhatsApp before pressing Send. */
+export function coordinationMessage(branchName: string, contactName: string, when: string, deliveryDay: number): string {
+  const hello = contactName ? `שלום ${contactName}` : 'שלום';
+  const dayName = DAY_NAMES[deliveryDay];
+  const whenFull = when.startsWith('ביום') || !dayName ? when : `${when} (יום ${dayName})`;
+  return `${hello}, כאן גדה. האספקה לסניף ${branchName} תואמה ותגיע ${whenFull}. תודה!`;
+}

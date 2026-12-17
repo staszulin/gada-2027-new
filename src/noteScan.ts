@@ -1,0 +1,121 @@
+// Reads a photo of a delivery note on the phone itself (free, no account) and finds which branch it is for.
+// The reading part loads only when the camera button is used, so the app stays light.
+
+export type ScanBranch = { id: string; chain: string; name: string; city: string; address?: string };
+export type ScanMatch<B extends ScanBranch> = { branch: B; score: number };
+
+const FINALS: Record<string, string> = { 'ך': 'כ', 'ם': 'מ', 'ן': 'נ', 'ף': 'פ', 'ץ': 'צ' };
+
+/** Hebrew text without spaces, quotes, niqqud or final letters, so OCR spacing and spelling slips still match. */
+export function flatHe(s: string): string {
+  return s
+    .normalize('NFKD')
+    .replace(/[\u0591-\u05C7]/g, '')
+    .replace(/[ךםןףץ]/g, (c) => FINALS[c])
+    .replace(/[^0-9a-zA-Z\u05D0-\u05EA]/g, '')
+    .replace(/יי/g, 'י')
+    .replace(/וו/g, 'ו')
+    .toLowerCase();
+}
+
+// short forms that appear on notes instead of the full chain name
+const CHAIN_KEYS: Record<string, string[]> = {
+  'מקס סטוק': ['מקס סטוק', 'מקססטוק', 'max stock'],
+  'זול סטוק': ['זול סטוק'],
+  'הסטוק': ['הסטוק'],
+  'ביג סטוק': ['ביג סטוק'],
+  'רמי לוי': ['רמי לוי'],
+  'דן דיל': ['דן דיל'],
+  'גמה דיל': ['גמה דיל'],
+  'סיטי מרקט': ['סיטי מרקט'],
+  'בום': ['בום'],
+};
+
+function chainKeys(chain: string): string[] {
+  const own = CHAIN_KEYS[chain] || [];
+  return [chain, ...own].map(flatHe).filter((k) => k.length >= 3);
+}
+
+function cityKeys(city: string): string[] {
+  const parts = city.split(/[-–\s]+/).filter((p) => p.length >= 3);
+  return [city, ...(parts.length > 1 ? [parts[0]] : [])].map(flatHe).filter((k) => k.length >= 3);
+}
+
+/**
+ * Ranks the known branches by how well the note's text fits them: chain, city, the branch's own words,
+ * its nicknames and its street. Returns the best few, best first; empty when nothing fits well enough.
+ */
+export function findBranchesInText<B extends ScanBranch>(
+  text: string,
+  branches: B[],
+  aliases: Record<string, string[]> = {},
+  limit = 3
+): ScanMatch<B>[] {
+  const hay = flatHe(text);
+  if (hay.length < 4) return [];
+  const has = (k: string) => k.length >= 3 && hay.includes(k);
+
+  const scored: ScanMatch<B>[] = [];
+  for (const b of branches) {
+    let score = 0;
+    const chainHit = chainKeys(b.chain).some(has);
+    // the city as the note may write it: the branch's city, or a town named in its address
+    const addrTowns = (b.address || '').split(',').slice(1).map((p) => p.trim());
+    const cityHit = [b.city, ...addrTowns].some((c) => cityKeys(c).some(has));
+    if (chainHit) score += 3;
+    if (cityHit) score += 3;
+    // the branch's own words, beyond the chain and city (for example "קרית אליעזר", "עזריאלי")
+    const skip = new Set([...chainKeys(b.chain), ...cityKeys(b.city), flatHe('סניף')]);
+    const ownWords = b.name.split(/[\s\-–,()]+/).map(flatHe).filter((w) => w.length >= 3 && !skip.has(w) && ![...skip].some((s) => s.includes(w)));
+    // a full name that is only chain + city tells little more than those two did
+    if (has(flatHe(b.name))) score += ownWords.length ? 6 : 1;
+    if ((aliases[b.id] || []).some((a) => has(flatHe(a)))) score += 5;
+    ownWords.forEach((w) => { if (has(w)) score += 2; });
+    const street = (b.address || '').split(/[,\d]/)[0].trim();
+    if (street.length >= 3 && has(flatHe(street))) score += 3;
+    // a branch needs its chain or its own name, and its city or its own words, to count
+    if (score >= 5 && (chainHit || has(flatHe(b.name)))) scored.push({ branch: b, score });
+  }
+  return scored.sort((a, b) => b.score - a.score || a.branch.name.length - b.branch.name.length).slice(0, limit);
+}
+
+type OcrWorker = { recognize: (img: Blob | HTMLCanvasElement) => Promise<{ data: { text: string } }> };
+let workerPromise: Promise<OcrWorker> | null = null;
+
+function getWorker(): Promise<OcrWorker> {
+  if (!workerPromise) {
+    workerPromise = import('tesseract.js')
+      .then((t) => t.createWorker('heb') as unknown as Promise<OcrWorker>)
+      .catch((e) => {
+        workerPromise = null;
+        throw e;
+      });
+  }
+  return workerPromise;
+}
+
+/** Shrinks a large phone photo so reading takes seconds, not a minute. */
+async function shrink(file: Blob, maxSide = 2000): Promise<Blob | HTMLCanvasElement> {
+  try {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * scale);
+    c.height = Math.round(bmp.height * scale);
+    const ctx = c.getContext('2d');
+    if (!ctx) return file;
+    ctx.filter = 'grayscale(1) contrast(1.3)';
+    ctx.drawImage(bmp, 0, 0, c.width, c.height);
+    bmp.close?.();
+    return c;
+  } catch {
+    return file;
+  }
+}
+
+/** Reads the text of a photographed delivery note, on the phone. The first use downloads the Hebrew reader once. */
+export async function readNotePhoto(file: Blob): Promise<string> {
+  const [worker, img] = await Promise.all([getWorker(), shrink(file)]);
+  const res = await worker.recognize(img);
+  return res.data.text || '';
+}

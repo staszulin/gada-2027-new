@@ -1,5 +1,6 @@
 import DispatchCopilot from './DispatchCopilot';
 import DriverContactRow from './DriverContactRow';
+import NoteScan from './NoteScan';
 import { belongsToDispatch, canChangeLoading } from './dispatchScope';
 import React, { Component, Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import branchesData from './branches.json';
@@ -4136,6 +4137,13 @@ function MainApp() {
                   <button type="button" onClick={() => setOrderPalletsInput(orderPalletsInput + 1)}>+</button>
                 </div>
               </div>
+              <NoteScan
+                mode="order"
+                branches={branches}
+                aliases={BRANCH_ALIASES}
+                onPick={(b) => addOrderFor(b)}
+                hint={(b) => (openOrderDayByBranch[b.id] ? `כבר בלוח ביום ${DAY_SHORT_LABELS[openOrderDayByBranch[b.id]]}` : DAY_SHORT_LABELS[slotDayFor(b)])}
+              />
               <div className="qa-truck">
                 <span>משאית:</span>
                 <button type="button" className={`chip ${quickTruck === 'main' ? 'on' : ''}`} onClick={() => setQuickTruck('main')}>
@@ -5285,6 +5293,14 @@ function MainApp() {
                     <div className="run-progress">
                       <span style={{ width: `${(runCounts.loaded / runCounts.total) * 100}%` }} />
                     </div>
+                    <NoteScan
+                      mode="load"
+                      branches={branches}
+                      aliases={BRANCH_ALIASES}
+                      lineIds={new Set(runStops.map((st) => st.branch.id))}
+                      onPick={(b) => toggleLoaded(b.id, true)}
+                      onUndo={(b) => toggleLoaded(b.id, false)}
+                    />
                     {[...runStops].reverse().map((st, i) => (
                       <label key={st.branch.id} className={`load-row ${st.loaded ? 'is-loaded' : ''}`}>
                         <input type="checkbox" checked={st.loaded} onChange={(e) => toggleLoaded(st.branch.id, e.target.checked)} />

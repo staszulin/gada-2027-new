@@ -1452,6 +1452,9 @@ function MainApp() {
   const [tab, setTab] = useState<'weekly' | 'route' | 'run' | 'branches' | 'gallery' | 'backup'>('weekly');
   const [runView, setRunView] = useState<'load' | 'driver' | 'report'>('driver');
   const [failPickId, setFailPickId] = useState<string | null>(null);
+  // clean driver screen: which stop is opened by hand (null = the next open stop) and the extra-actions row
+  const [drvOpenId, setDrvOpenId] = useState<string | null>(null);
+  const [drvMore, setDrvMore] = useState(false);
   const [reportToast, setReportToast] = useState('');
   const [branchLimit, setBranchLimit] = useState<number>(40);
   // today in Israel; on Friday and Saturday the next work day is Sunday
@@ -5399,7 +5402,7 @@ function MainApp() {
             </div>
             <div className="truck-switch">
               <button type="button" className={selectedTruck === 'main' ? 'on' : ''} onClick={() => setSelectedTruck('main')}>
-                🚚 ראשית <small>{stopsByDayTruck(selectedDay, 'main')}/{DAY_STOP_LIMIT}</small>
+                🚚 משאית חברה <small>{stopsByDayTruck(selectedDay, 'main')}/{DAY_STOP_LIMIT}</small>
               </button>
               {contractorOn(selectedDay) ? (
                 <button type="button" className={selectedTruck === 'contractor' ? 'on' : ''} onClick={() => setSelectedTruck('contractor')}>
@@ -5472,78 +5475,134 @@ function MainApp() {
                   </div>
                 )}
 
-                {runView === 'driver' && (
-                  <div className="card">
-                    <h2>
-                      קו יום {DAY_SHORT_LABELS[selectedDay]} • {runCounts.done + runCounts.failed} מתוך {runCounts.total} סומנו
-                    </h2>
-                    <div className="run-progress">
-                      <span style={{ width: `${((runCounts.done + runCounts.failed) / runCounts.total) * 100}%` }} />
-                    </div>
-                    {runStops.map((st) => (
-                      <div key={st.branch.id} className={`drv-row drv-${st.status}`}>
-                        <div className="drv-top">
-                          <span className="drv-num">A{st.num}</span>
-                          <span className="drv-body">
-                            <b>{st.branch.name}</b>
-                            <small>
-                              {st.eta} •{' '}
-                              {st.branch.address
-                                ? st.branch.address.includes(st.branch.city)
-                                  ? st.branch.address
-                                  : `${st.branch.address}, ${st.branch.city}`
-                                : st.branch.city}{' '}
-                              • {st.pallets} משטחים
-                              {st.branch.requiresEuroPallet ? ' • 🚨 יורו' : ''}
-                              {st.hasReturns ? ' • 🔄 החזרות' : ''}
-                            </small>
-                          </span>
-                          <a className="btn btn-xs" href={buildWazeLinkForBranch(st.branch)} target="_blank" rel="noreferrer">
-                            Waze
-                          </a>
-                        </div>
-                        {st.status === 'open' && <DriverContactRow branch={withAgent(st.branch)} />}
-                        {st.status === 'open' && failPickId !== st.branch.id && (
-                          <div className="drv-actions">
-                            <button type="button" className="btn drv-ok" onClick={() => setStopStatus(st.branch.id, 'done')}>
-                              ✅ סופק
-                            </button>
-                            <button type="button" className="btn drv-no" onClick={() => setFailPickId(st.branch.id)}>
-                              ❌ לא סופק
-                            </button>
-                          </div>
-                        )}
-                        {st.status === 'open' && failPickId === st.branch.id && (
-                          <div className="drv-reasons">
-                            <small>למה לא סופק?</small>
-                            <div>
-                              {['סגור', 'סירבו לקבל', 'אין מקום', 'לא הספקתי', 'אחר'].map((r) => (
-                                <button key={r} type="button" className="pill" onClick={() => setStopStatus(st.branch.id, 'failed', r)}>
-                                  {r}
-                                </button>
-                              ))}
-                              <button type="button" className="pill" onClick={() => setFailPickId(null)}>
-                                ביטול
-                              </button>
-                            </div>
-                          </div>
-                        )}
-                        {st.status !== 'open' && (
-                          <div className="drv-mark">
-                            <span>
-                              {st.status === 'done' ? '✅ סופק' : `❌ לא סופק${st.failReason ? `: ${st.failReason}` : ''}`}
-                              {st.statusAt ? ` • ${st.statusAt}` : ''}
-                            </span>
-                            <button type="button" className="btn btn-xs" onClick={() => setStopStatus(st.branch.id, null)}>
-                              בטל סימון
-                            </button>
-                          </div>
-                        )}
-                        <div className="drv-photo">{photoButton(st.orders, st.branch.name)}</div>
+                {runView === 'driver' && (() => {
+                  const current = runStops.find((st) => st.status === 'open');
+                  const openId = drvOpenId && runStops.some((st) => st.branch.id === drvOpenId) ? drvOpenId : current?.branch.id;
+                  const where = (b: Branch) =>
+                    b.address ? (b.address.includes(b.city) ? b.address : `${b.address}, ${b.city}`) : b.city;
+                  return (
+                    <div className="card drv-clean">
+                      <div className="drv-head">
+                        <b>
+                          {runCounts.done} מתוך {runCounts.total} סופקו
+                        </b>
+                        <small>
+                          {runCounts.failed > 0 ? `${runCounts.failed} לא סופקו • ` : ''}
+                          {runCounts.open} נשארו • {DAY_SHORT_LABELS[selectedDay]}
+                        </small>
                       </div>
-                    ))}
-                  </div>
-                )}
+                      <div className="run-progress">
+                        <span style={{ width: `${((runCounts.done + runCounts.failed) / runCounts.total) * 100}%` }} />
+                      </div>
+                      {!current && <div className="drv-alldone">🎉 כל העצירות סומנו. הדוח מחכה בלשונית דוח.</div>}
+                      <div className="drv-list">
+                        {runStops.map((st) => {
+                          const isOpen = st.branch.id === openId;
+                          const isCurrent = st.branch.id === current?.branch.id;
+                          if (!isOpen) {
+                            return (
+                              <button
+                                key={st.branch.id}
+                                type="button"
+                                className={`drv-slim drv-${st.status}`}
+                                onClick={() => {
+                                  setDrvOpenId(st.branch.id);
+                                  setDrvMore(false);
+                                  setFailPickId(null);
+                                }}
+                              >
+                                <span className="drv-dot">{st.status === 'done' ? '✓' : st.status === 'failed' ? '✕' : st.num}</span>
+                                <span className="drv-slim-body">
+                                  <b>{st.branch.name}</b>
+                                  <small>
+                                    {st.status === 'open'
+                                      ? `${st.branch.city} • ${st.pallets} משטחים`
+                                      : st.status === 'done'
+                                      ? `סופק${st.statusAt ? ` ${st.statusAt}` : ''}`
+                                      : `לא סופק${st.failReason ? `: ${st.failReason}` : ''}`}
+                                  </small>
+                                </span>
+                                <span className="drv-slim-time">{st.status === 'open' ? st.eta : ''}</span>
+                              </button>
+                            );
+                          }
+                          return (
+                            <div key={st.branch.id} className={`drv-cur drv-${st.status}`}>
+                              <div className="drv-cur-top">
+                                <span className="drv-dot">{st.status === 'done' ? '✓' : st.status === 'failed' ? '✕' : st.num}</span>
+                                <span className="drv-body">
+                                  <small className="drv-tag">{isCurrent ? 'העצירה הבאה' : `עצירה ${st.num}`} • {st.eta}</small>
+                                  <b>{st.branch.name}</b>
+                                  <small>{where(st.branch)}</small>
+                                </span>
+                                {drvOpenId && !isCurrent && (
+                                  <button type="button" className="drv-close" aria-label="סגור" onClick={() => setDrvOpenId(null)}>
+                                    ✕
+                                  </button>
+                                )}
+                              </div>
+                              <div className="drv-chips">
+                                <span>{st.pallets} משטחים</span>
+                                {st.branch.requiresEuroPallet && <span className="warn">🚨 יורו בלבד</span>}
+                                {st.hasReturns && <span>🔄 החזרות</span>}
+                              </div>
+                              {st.status === 'open' && (
+                                <a className="btn drv-nav" href={buildWazeLinkForBranch(st.branch)} target="_blank" rel="noreferrer">
+                                  🧭 ניווט
+                                </a>
+                              )}
+                              {st.status === 'open' && failPickId !== st.branch.id && (
+                                <div className="drv-actions">
+                                  <button type="button" className="btn drv-ok" onClick={() => { setStopStatus(st.branch.id, 'done'); setDrvOpenId(null); setDrvMore(false); }}>
+                                    ✓ סופק
+                                  </button>
+                                  <button type="button" className="btn drv-no" onClick={() => setFailPickId(st.branch.id)}>
+                                    ✕ לא סופק
+                                  </button>
+                                </div>
+                              )}
+                              {st.status === 'open' && failPickId === st.branch.id && (
+                                <div className="drv-reasons">
+                                  <small>למה לא סופק?</small>
+                                  <div>
+                                    {['סגור', 'סירבו לקבל', 'אין מקום', 'לא הספקתי', 'אחר'].map((r) => (
+                                      <button key={r} type="button" className="pill" onClick={() => { setStopStatus(st.branch.id, 'failed', r); setFailPickId(null); setDrvOpenId(null); setDrvMore(false); }}>
+                                        {r}
+                                      </button>
+                                    ))}
+                                    <button type="button" className="pill" onClick={() => setFailPickId(null)}>
+                                      ביטול
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+                              {st.status !== 'open' && (
+                                <div className="drv-mark">
+                                  <span>
+                                    {st.status === 'done' ? '✓ סופק' : `✕ לא סופק${st.failReason ? `: ${st.failReason}` : ''}`}
+                                    {st.statusAt ? ` • ${st.statusAt}` : ''}
+                                  </span>
+                                  <button type="button" className="btn btn-xs" onClick={() => setStopStatus(st.branch.id, null)}>
+                                    בטל סימון
+                                  </button>
+                                </div>
+                              )}
+                              <div className="drv-tools">
+                                {photoButton(st.orders, st.branch.name, 'btn btn-xs')}
+                                {st.status === 'open' && (
+                                  <button type="button" className={`btn btn-xs drv-more ${drvMore ? 'on' : ''}`} onClick={() => setDrvMore(!drvMore)}>
+                                    {drvMore ? 'סגור ▲' : '📞 טלפונים, סוכן, מתעכב ▼'}
+                                  </button>
+                                )}
+                              </div>
+                              {st.status === 'open' && drvMore && <DriverContactRow branch={withAgent(st.branch)} />}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {runView === 'report' && (
                   <div className="card">

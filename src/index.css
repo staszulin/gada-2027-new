@@ -616,7 +616,7 @@ input[type='time'] { text-align: right; }
 .drv-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; }
 .drv-chips span { padding: 3px 10px; border-radius: 999px; background: var(--s3); color: var(--text); font-size: 13px; }
 .drv-chips span.warn { background: rgba(251,191,36,.14); color: var(--warn); }
-.drv-nav { display: flex; width: 100%; min-height: 58px; margin-top: 12px; background: var(--accent); border-color: transparent; color: #fff; font-size: 18px; font-weight: 800; }
+.drv-nav, .drv-nav:hover, .drv-nav:active { display: flex; width: 100%; min-height: 58px; margin-top: 12px; background: var(--accent); border-color: transparent; color: #fff; font-size: 18px; font-weight: 800; }
 .drv-cur .drv-actions { margin-top: 8px; }
 .drv-tools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .drv-tools .btn { flex: 1 1 auto; min-height: 38px; font-size: 13px; color: var(--muted); }

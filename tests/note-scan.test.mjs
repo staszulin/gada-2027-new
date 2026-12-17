@@ -76,3 +76,14 @@ test('the payer account "ל.משלם: 855" is not taken as the customer name', a
   const { noteCustomerName } = await import('../src/noteScan.ts');
   assert.equal(noteCustomerName('לכבוד: ל.משלם: 855\nBOOM קרית גת'), 'קרית גת');
 });
+test('a real note "(L) מקס נתיבות 2018 בע"מ" finds מקס סטוק נתיבות; the size tag is not part of the name', async () => {
+  const { noteCustomerName } = await import('../src/noteScan.ts');
+  // as read on the real photo, once with English and once in Hebrew only, where (L) came out as (-1)
+  for (const t of ['תעודת משלוח\nלכבוד :\n\u200e(L) |\u200f מקס נתיבות 2018 בע"מ\n\u200fיוסף סמא וס .ב אבש',
+                   'תעודת משלוח\nלכבוד :\n, (-1) מקס נתיבות 2018 בע"מ\nיוסף סמא וס .ב אבש']) {
+    assert.deepEqual(findBranchesInText(t, branches).map((m) => m.branch.id), ['b-176']);
+    assert.equal(noteCustomerName(t), 'מקס נתיבות');
+  }
+  // "מקס" alone, away from a city, is not enough
+  assert.deepEqual(findBranchesInText('מקסים כהן\nנתיבות', branches).map((m) => m.branch.chain).filter((c) => c === 'מקס סטוק'), []);
+});

@@ -35,6 +35,13 @@ const CHAIN_KEYS: Record<string, string[]> = {
   'קינג סטור': ['קינג סטור', 'king store'],
 };
 
+// a chain's short form that notes write right before the city ("מקס נתיבות", "זול עפולה"); too short to count alone
+const CHAIN_SHORT: Record<string, string[]> = {
+  'מקס סטוק': ['מקס'],
+  'זול סטוק': ['זול'],
+  'ביג סטוק': ['ביג'],
+};
+
 function chainKeys(chain: string): string[] {
   const own = CHAIN_KEYS[chain] || [];
   return [chain, ...own].map(flatHe).filter((k) => k.length >= 3);
@@ -62,10 +69,12 @@ export function findBranchesInText<B extends ScanBranch>(
   const scored: ScanMatch<B>[] = [];
   for (const b of branches) {
     let score = 0;
-    const chainHit = chainKeys(b.chain).some(has);
     // the city as the note may write it: the branch's city, or a town named in its address
     const addrTowns = (b.address || '').split(',').slice(1).map((p) => p.trim());
     const cityHit = [b.city, ...addrTowns].some((c) => cityKeys(c).some(has));
+    const chainHit =
+      chainKeys(b.chain).some(has) ||
+      (CHAIN_SHORT[b.chain] || []).some((sh) => [b.city, ...addrTowns].some((c) => has(flatHe(sh) + flatHe(c))));
     if (chainHit) score += 3;
     if (cityHit) score += 3;
     // the branch's own words, beyond the chain and city (for example "קרית אליעזר", "עזריאלי")
@@ -153,6 +162,8 @@ export function noteCustomerName(text: string): string {
   for (const raw of candidates) {
     const cut = raw
       .replace(/סוכן.*$/, '')
+      // the branch's size tag in brackets: (S), (L), (XL)
+      .replace(/\([^)]{0,4}\)/g, ' ')
       // "ל.משלם: 855" is the payer's account number, not a name
       .replace(/(ל\s*\.?\s*)?משלם\s*:?\s*\d*/g, ' ')
       .split(/\d|בע["'״׳]?מ/)[0]

@@ -557,3 +557,13 @@ input[type='time'] { text-align: right; }
 .tl-move { flex: 0 0 auto; display: flex; flex-direction: column; gap: 4px; }
 .tl-move button { width: 40px; height: 32px; border-radius: 8px; border: 1px solid var(--line, #333); background: var(--s2); color: #fff; font-size: 14px; cursor: pointer; }
 .tl-move button:disabled { opacity: 0.3; cursor: default; }
+
+/* each vehicle of the day under its own heading: our truck, the contractor's truck, the contractor's van */
+.truck-tag.van { background: rgba(94,200,180,.18); border-color: rgba(94,200,180,.5); }
+.truck-group-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 14px 0 6px; padding: 8px 12px; border-radius: 10px; background: rgba(255,255,255,.06); border-inline-start: 4px solid var(--accent); }
+.truck-group-head.contractor { border-inline-start-color: rgba(167,139,250,.9); }
+.truck-group-head.van { border-inline-start-color: rgba(94,200,180,.9); }
+.truck-group-head small { color: var(--muted); }
+.tt td.tt-sep { padding: 6px 8px; font-size: 12px; font-weight: 700; color: var(--muted); background: rgba(255,255,255,.05); border-top: 2px solid rgba(255,255,255,.18); white-space: nowrap; }
+.tt td.tt-sep-contractor { color: rgb(196,181,253); border-top-color: rgba(167,139,250,.7); }
+.tt td.tt-sep-van { color: rgb(134,224,206); border-top-color: rgba(94,200,180,.7); }

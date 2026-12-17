@@ -6,6 +6,7 @@ import { evaluate, optimizeRoute, readyAt, type Leg, type LegFn } from './routeO
 import { useRoadLegs } from './roadLegs';
 import { auditAddresses } from './addressAudit';
 import { fixHastokModiin, HASTOK_AZRIELI_ID, HASTOK_EINAV_ID } from './branchFixes';
+import { isShortMapsLink, parseGpsPoint } from './gpsInput';
 import './index.css';
 
 export type DayCode = 'א' | 'ב' | 'ג' | 'ד' | 'ה';
@@ -2861,9 +2862,17 @@ function MainApp() {
       dayLabel: DAY_SHORT_LABELS[editingBranch.day] || editingBranch.dayLabel,
       verified: !!editingBranch.address.trim() && editingBranch.verified,
     };
-    if (normalized.supplierGps && !supplierCoordinates(normalized.supplierGps)) {
-      window.alert('נקודת GPS לא תקינה. יש להזין קו רוחב וקו אורך בישראל, מופרדים בפסיק.');
-      return;
+    if (normalized.supplierGps && normalized.supplierGps.trim()) {
+      const point = parseGpsPoint(normalized.supplierGps);
+      if (!point) {
+        window.alert(isShortMapsLink(normalized.supplierGps)
+          ? 'קישור מקוצר של גוגל מפות לא מכיל את הנקודה. פתח אותו, לחץ לחיצה ארוכה על מקום הפריקה והעתק את המספרים שמופיעים למעלה, או לחץ "המיקום שלי" כשאתה עומד בפריקה.'
+          : 'נקודת פריקה לא תקינה. אפשר להדביק מספרים מגוגל מפות (למשל 32.06969, 34.86561 או 32°04\'10.9"N 34°51\'56.2"E), קישור מלא של גוגל מפות, או ללחוץ "המיקום שלי".');
+        return;
+      }
+      normalized.supplierGps = point;
+    } else {
+      normalized.supplierGps = '';
     }
 
     if (isAddingNew) {
@@ -3784,9 +3793,30 @@ function MainApp() {
                 />
               </label>
               <label>
-                נקודת GPS מדויקת לכניסת ספקים (אופציונלי)
+                📍 נקודת פריקה (GPS) – הניווט של הנהג מוביל לכאן (אופציונלי)
                 <input dir="ltr" value={editingBranch.supplierGps || ''} onChange={(e) => setEditingBranch({ ...editingBranch, supplierGps: e.target.value })} placeholder="32.12345, 35.12345" />
               </label>
+              <div style={{ margin: '-4px 0 8px', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-xs"
+                  onClick={() => {
+                    if (!navigator.geolocation) { window.alert('המכשיר לא נותן מיקום.'); return; }
+                    navigator.geolocation.getCurrentPosition(
+                      (pos) => {
+                        const point = parseGpsPoint(`${pos.coords.latitude}, ${pos.coords.longitude}`);
+                        if (!point) { window.alert('המיקום שהתקבל לא נראה בישראל.'); return; }
+                        setEditingBranch((prev) => (prev ? { ...prev, supplierGps: point } : prev));
+                      },
+                      () => window.alert('לא הצלחתי לקבל מיקום. צריך לאשר גישה למיקום בטלפון.'),
+                      { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 },
+                    );
+                  }}
+                >
+                  📍 המיקום שלי (לעמוד בפריקה)
+                </button>
+                <span style={{ fontSize: 12, opacity: 0.75 }}>או להדביק נקודה / קישור מגוגל מפות</span>
+              </div>
               <label>
                 קבלת ספקים החל משעה (אם ידועה)
                 <input type="time" value={editingBranch.arriveFrom || ''} onChange={(e) => setEditingBranch({ ...editingBranch, arriveFrom: e.target.value })} />

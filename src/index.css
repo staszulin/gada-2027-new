@@ -646,3 +646,7 @@ input[type='time'] { text-align: right; }
 .tt td.tt-sep { padding: 6px 8px; font-size: 12px; font-weight: 700; color: var(--muted); background: rgba(255,255,255,.05); border-top: 2px solid rgba(255,255,255,.18); white-space: nowrap; }
 .tt td.tt-sep-contractor { color: rgb(196,181,253); border-top-color: rgba(167,139,250,.7); }
 .tt td.tt-sep-van { color: rgb(134,224,206); border-top-color: rgba(94,200,180,.7); }
+.ret-doc-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0 8px; }
+.ret-doc-row .pill { min-height: 36px; padding: 0 16px; cursor: pointer; }
+.ret-doc-row .pill.on { background: rgba(167,139,250,.25); border-color: rgba(167,139,250,.7); }
+.drv-ret-ask .ret-doc { font-weight: 600; }

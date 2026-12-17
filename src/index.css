@@ -358,6 +358,10 @@ input[type='time'] { text-align: right; }
 .drv-ok { background: rgba(52,211,153,.14); color: var(--ok); border-color: rgba(52,211,153,.45); }
 .drv-no { background: rgba(251,113,133,.1); color: var(--bad); border-color: rgba(251,113,133,.45); }
 .drv-reasons { margin-top: 10px; }
+.drv-ret-ask { margin-top: 10px; padding: 12px; border-radius: 12px; border: 2px solid #f59e0b; background: rgba(245, 158, 11, 0.12); display: flex; flex-direction: column; gap: 8px; }
+.drv-ret-ask > b { font-size: 1.1rem; }
+.drv-ret-ask .drv-actions { margin-top: 2px; }
+.drv-ret-ask .pill { align-self: center; min-height: 36px; padding: 0 16px; cursor: pointer; }
 .drv-reasons div { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .drv-reasons .pill { min-height: 40px; padding: 0 14px; cursor: pointer; }
 .drv-mark { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; font-weight: 600; }
@@ -557,6 +561,81 @@ input[type='time'] { text-align: right; }
 .tl-move { flex: 0 0 auto; display: flex; flex-direction: column; gap: 4px; }
 .tl-move button { width: 40px; height: 32px; border-radius: 8px; border: 1px solid var(--line, #333); background: var(--s2); color: #fff; font-size: 14px; cursor: pointer; }
 .tl-move button:disabled { opacity: 0.3; cursor: default; }
+/* driver screen: call the branch / WhatsApp delay message */
+.drv-contact { margin-top: 8px; }
+.drv-contact-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.drv-contact-btns .btn { flex: 1 1 auto; min-height: 40px; }
+.drv-late.on { background: rgba(74,134,255,.18); color: var(--accent2); border-color: rgba(74,134,255,.5); }
+.drv-late-box { margin-top: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--s2); display: flex; flex-direction: column; gap: 8px; }
+.drv-late-mins { display: flex; flex-wrap: wrap; gap: 6px; }
+.drv-late-mins .pill { min-height: 40px; }
+.drv-late-text { font-size: 14px; line-height: 1.5; }
+.drv-nophone { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
+.zone-agents { margin: 8px 0 10px; padding: 8px 10px; border: 1px solid var(--line2); border-radius: 10px; }
+.zone-agents summary { cursor: pointer; font-weight: 600; }
+
+/* photo of a delivery note */
+.note-scan { margin: 8px 0; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.note-scan .qa-results { width: 100%; }
+.note-scan-text { white-space: pre-wrap; direction: rtl; font-size: 12px; max-height: 30vh; overflow-y: auto; width: 100%; padding: 8px; border-radius: 10px; background: rgba(0,0,0,.25); margin: 0; }
+
+/* ---------- gallery of pallet photos: chain -> branch -> photos by day ---------- */
+.gallery .gal-path { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.gallery .gal-list { display: flex; flex-direction: column; gap: 8px; }
+.gallery .gal-item { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: start; padding: 12px 14px; background: var(--s2); border: 1px solid var(--line2); border-radius: var(--rc); color: var(--text); font: inherit; cursor: pointer; }
+.gallery .gal-day h3 { font-size: 15px; margin: 16px 0 8px; }
+.gallery .gal-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+.gallery .gal-tile { display: flex; flex-direction: column; gap: 2px; padding: 0; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; }
+.gallery .gal-tile img, .gallery .gal-ph { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; border: 1px solid var(--line2); }
+.gallery .gal-ph { display: flex; align-items: center; justify-content: center; background: var(--s2); color: var(--muted); font-size: 13px; }
+
+/* ---------- clean driver screen (one stop open, the rest as slim rows) ---------- */
+.drv-clean { padding-top: 14px; }
+.drv-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.drv-head b { font-size: 18px; color: #fff; }
+.drv-head small { color: var(--muted); font-size: 13px; }
+.drv-alldone { padding: 12px; margin-bottom: 10px; border-radius: var(--rc); background: rgba(52,211,153,.1); color: var(--ok); font-weight: 600; text-align: center; }
+.drv-list { display: flex; flex-direction: column; gap: 6px; }
+.drv-dot { flex: none; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; background: var(--s3); color: var(--muted); font-weight: 800; font-size: 14px; }
+.drv-done .drv-dot { background: var(--ok); color: #04150d; }
+.drv-failed .drv-dot { background: rgba(251,113,133,.22); color: var(--bad); }
+.drv-slim { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 54px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--s1); color: var(--text); font: inherit; text-align: right; cursor: pointer; }
+.drv-slim.drv-done, .drv-slim.drv-failed { min-height: 46px; opacity: .62; }
+.drv-slim-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.drv-slim-body b { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.drv-slim-body small { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.drv-slim.drv-failed .drv-slim-body small { color: var(--bad); }
+.drv-slim-time { flex: none; color: var(--muted); font-size: 13px; font-weight: 600; }
+.drv-cur { padding: 14px 12px 12px; border: 1px solid rgba(74,134,255,.55); border-radius: 18px; background: linear-gradient(180deg, rgba(74,134,255,.12), rgba(74,134,255,.03)); }
+.drv-cur.drv-done { border-color: rgba(52,211,153,.5); background: rgba(52,211,153,.06); }
+.drv-cur.drv-failed { border-color: rgba(251,113,133,.5); background: rgba(251,113,133,.05); }
+.drv-cur .drv-dot { width: 38px; height: 38px; background: var(--accent); color: #fff; font-size: 16px; }
+.drv-cur.drv-done .drv-dot { background: var(--ok); color: #04150d; }
+.drv-cur.drv-failed .drv-dot { background: rgba(251,113,133,.25); color: var(--bad); }
+.drv-cur-top { display: flex; align-items: flex-start; gap: 10px; }
+.drv-cur .drv-body b { font-size: 19px; line-height: 1.25; }
+.drv-cur .drv-body small { color: var(--muted); }
+.drv-cur .drv-tag { color: var(--accent2) !important; font-weight: 700; font-size: 12px; }
+.drv-close { flex: none; width: 34px; height: 34px; border: 0; border-radius: 50%; background: var(--s3); color: var(--muted); font: inherit; cursor: pointer; }
+.drv-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; }
+.drv-chips span { padding: 3px 10px; border-radius: 999px; background: var(--s3); color: var(--text); font-size: 13px; }
+.drv-chips span.warn { background: rgba(251,191,36,.14); color: var(--warn); }
+.drv-nav, .drv-nav:hover, .drv-nav:active { display: flex; width: 100%; min-height: 58px; margin-top: 12px; background: var(--accent); border-color: transparent; color: #fff; font-size: 18px; font-weight: 800; }
+.drv-cur .drv-actions { margin-top: 8px; }
+.drv-tools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.drv-tools .btn { flex: 1 1 auto; min-height: 38px; font-size: 13px; color: var(--muted); }
+.drv-more.on { color: var(--accent2); border-color: rgba(74,134,255,.5); }
+
+/* loading: WhatsApp "delivery coordinated" to the branch contact */
+.load-item { border-top: 1px solid var(--line); }
+.load-item .load-row { border-top: 0; }
+.load-notify { padding: 0 6px 10px 46px; }
+.notify-btn { background: #1f7a4a; color: #fff; border-color: #1f7a4a; }
+.notify-btn.sent { background: transparent; color: #7ddca5; }
+.notify-none { color: #f0b35a; font-size: 12px; }
+.notify-all { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
+.notify-all.on { flex-direction: column; align-items: stretch; padding: 10px; border: 1px solid #1f7a4a; border-radius: 12px; background: rgba(31,122,74,.12); }
+.notify-all-btns { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 
 /* each vehicle of the day under its own heading: our truck, the contractor's truck, the contractor's van */
 .truck-tag.van { background: rgba(94,200,180,.18); border-color: rgba(94,200,180,.5); }

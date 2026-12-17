@@ -1,4 +1,7 @@
 import DispatchCopilot from './DispatchCopilot';
+import DriverContactRow from './DriverContactRow';
+import NoteScan from './NoteScan';
+import { NotifyAllBar, NotifyButton, useNotifySent } from './LoadNotify';
 import { belongsToDispatch, canChangeLoading } from './dispatchScope';
 import React, { Component, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import branchesData from './branches.json';
@@ -7,6 +10,10 @@ import { useRoadLegs } from './roadLegs';
 import { auditAddresses } from './addressAudit';
 import { fixHastokModiin, HASTOK_AZRIELI_ID, HASTOK_EINAV_ID } from './branchFixes';
 import { isShortMapsLink, parseGpsPoint } from './gpsInput';
+import { localPhone } from './driverLinks';
+import { agentForBranch, badZonePhones, cleanZoneAgents, zoneAgentsKey, zoneAgentsObject, type ZoneAgents } from './zoneAgents';
+import { cleanPhotoLog, dayOfKey, expiredKeys, PHOTO_KEEP_DAYS, type PhotoEntry, type PhotoLog } from './photoLog';
+import PhotoGallery from './PhotoGallery';
 import './index.css';
 
 export type DayCode = 'א' | 'ב' | 'ג' | 'ד' | 'ה';
@@ -40,6 +47,14 @@ export type Branch = {
   stopMinutes?: number;
   arriveFrom?: string;
   supplierGps?: string;
+  agentName?: string;
+  agentPhone?: string;
+  /** who gets the "delivery coordinated" WhatsApp at loading: storekeeper or branch manager */
+  contactName?: string;
+  contactPhone?: string;
+  contactRole?: 'storekeeper' | 'manager';
+  /** names this branch goes by on delivery notes, saved from a photographed note */
+  aliases?: string[];
 };
 
 export type TruckId = 'main' | 'contractor' | 'van';
@@ -62,6 +77,8 @@ export type WeeklyOrder = {
   status?: 'done' | 'failed';
   failReason?: string;
   statusAt?: string;
+  // at a stop with returns, the driver's answer when he marked it delivered: took the returns or not
+  retTaken?: 'yes' | 'no';
   loaded?: boolean;
   // which vehicle carries it: our truck, the contractor's truck or the contractor's van added for that day
   truck?: TruckId;
@@ -99,6 +116,7 @@ const BRANCHES_STORAGE_KEY = 'gada_branches_live_v5';
 const BRANCH_ALIASES: Record<string, string[]> = {
   'b-052': ['מקס קרית אליעזר', 'קרית אליעזר'], // מקס סטוק חיפה, רוטשילד 16
   'b-336': ['ביג מקס חיפה', 'חלוצי התעשייה'], // מקס סטוק קרית חיים, חלוצי התעשיה 71, חיפה
+  'b-012': ['מקס פולג'], // מקס סטוק נתניה, בני גאון 5 (the name on its delivery notes)
   'b-338': ['מקס לב הפסגה', 'לב הפסגה', 'פסגת זאב'],
   'b-258': ['זול סטוק דווידקה', 'דווידקה'],
   'b-491': ['זול סטוק דווידקה', 'דווידקה'],
@@ -266,11 +284,19 @@ function normalizeBranch(raw: Record<string, unknown>, idx: number): Branch {
     delivered: Boolean(raw.delivered),
     addressSource: String(raw.addressSource || ''),
     supplierGps: String(raw.supplierGps || ''),
+    agentName: String(raw.agentName || ''),
+    agentPhone: String(raw.agentPhone || ''),
+    contactName: String(raw.contactName || ''),
+    contactPhone: String(raw.contactPhone || ''),
+    contactRole: raw.contactRole === 'manager' ? 'manager' : 'storekeeper',
     zone: ['north', 'sharon', 'center', 'jer', 'south', 'far'].includes(String(raw.zone)) ? (raw.zone as ZoneId) : undefined,
     stopType: raw.stopType === 'pickup' ? 'pickup' : 'delivery',
     stopPosition: raw.stopPosition === 'first' || raw.stopPosition === 'last' ? raw.stopPosition : 'auto',
     stopMinutes: Number(raw.stopMinutes) > 0 ? Number(raw.stopMinutes) : 15,
     arriveFrom: /^\d{1,2}:\d{2}$/.test(String(raw.arriveFrom || '')) ? String(raw.arriveFrom) : '',
+    ...(Array.isArray(raw.aliases) && raw.aliases.length
+      ? { aliases: raw.aliases.map((a) => String(a || '').trim()).filter(Boolean).slice(0, 10) }
+      : {}),
   };
 }
 
@@ -404,6 +430,7 @@ const ZONES: { id: ZoneId; label: string }[] = [
   { id: 'south', label: 'דרום' },
   { id: 'far', label: 'דרום רחוק (עד ערד)' },
 ];
+const ZONE_IDS: string[] = ZONES.map((z) => z.id);
 
 const JER_WORDS = ['ירושלים', 'מעלה אדומים', 'מישור אדומים', 'מבשרת', 'גבעת זאב', 'אבו גוש', 'הר אדר', 'בית שמש', 'קריית יערים', 'קרית יערים', 'גבעון', 'שער בנימין', 'בית אל'];
 const SHARON_WORDS = ['אריאל', 'אלקנה', 'קרני שומרון', 'אורנית'];
@@ -474,6 +501,10 @@ const VAN_DAYS_KEY = 'gada_van_days_v1';
 const TRUCK_LABELS: Record<TruckId, string> = { main: 'משאית ראשית', contractor: 'משאית קבלן', van: 'רכב מסחרי קבלן' };
 const TRUCK_SHORT: Record<TruckId, string> = { main: '🚚 ראשית', contractor: '🚛 קבלן', van: '🚐 מסחרי' };
 const TRUCKS: TruckId[] = ['main', 'contractor', 'van'];
+// the sales agent of each zone (name + phone); a branch with no agent on its card uses its zone's agent
+const ZONE_AGENTS_KEY = 'gada_zone_agents_v1';
+// record of every pallet photo (branch + time), kept after the order is cleared, for the gallery
+const PHOTO_LOG_KEY = 'gada_photo_log_v1';
 function truckOf(o: Pick<WeeklyOrder, 'truck'>): TruckId {
   return o.truck === 'contractor' || o.truck === 'van' ? o.truck : 'main';
 }
@@ -1026,6 +1057,11 @@ const FULL_ORDERS_EVERY_MS = 60_000;
 const FULL_BRANCHES_EVERY_MS = 10 * 60_000;
 
 // date in Israel (YYYY-MM-DD), not the phone's or UTC date
+// "HH:MM" in Israel time
+function israelTime(d: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
+}
+
 function israelDate(d: Date = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Jerusalem',
@@ -1092,6 +1128,7 @@ function normalizeOrderRemote(r: Record<string, unknown>, i: number): WeeklyOrde
     status: r.status === 'done' || r.status === 'failed' ? r.status : undefined,
     failReason: r.failReason ? String(r.failReason) : undefined,
     statusAt: r.statusAt ? String(r.statusAt) : undefined,
+    retTaken: r.retTaken === 'yes' || r.retTaken === 'no' ? r.retTaken : undefined,
     loaded: r.loaded ? true : undefined,
     truck: r.truck === 'contractor' || r.truck === 'van' ? r.truck : undefined,
     merch: typeof r.merch === 'boolean' ? r.merch : undefined,
@@ -1260,7 +1297,33 @@ async function photoFlushPending(code: string) {
   photoPendingSet([...left, ...photoPendingList().filter((k) => !list.includes(k))]);
 }
 
-// once a day: remove cloud photos older than 30 days that no order points to
+// add or remove entries of the photo record in the cloud (null removes one)
+async function photoLogCloudPatch(code: string, patch: Record<string, PhotoEntry | null>): Promise<boolean> {
+  if (!code || Object.keys(patch).length === 0) return true;
+  try {
+    const res = await fetch(`${FB_URL}/${code}/pl.json`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function photoLogCloudGet(code: string): Promise<PhotoLog | null> {
+  if (!code) return null;
+  try {
+    const res = await fetch(`${FB_URL}/${code}/pl.json`);
+    if (!res.ok) return null;
+    return cleanPhotoLog(await res.json());
+  } catch {
+    return null;
+  }
+}
+
+// once a day: remove cloud photos older than two months that no order on the board points to
 async function photoPrune(code: string, inUse: Set<string>) {
   const today = new Date().toISOString().slice(0, 10);
   const mark = `gada_photo_prune_${code}`;
@@ -1268,7 +1331,7 @@ async function photoPrune(code: string, inUse: Set<string>) {
   const res = await fetch(`${FB_URL}/${code}/ph.json?shallow=true`);
   if (!res.ok) return;
   const keys = Object.keys((await res.json()) || {});
-  const limit = new Date(Date.now() - 30 * 86400000);
+  const limit = new Date(Date.now() - PHOTO_KEEP_DAYS * 86400000);
   const lim = `p${limit.getFullYear()}${String(limit.getMonth() + 1).padStart(2, '0')}${String(limit.getDate()).padStart(2, '0')}`;
   const old = keys.filter((k) => !inUse.has(k) && k.slice(0, 9) < lim);
   if (old.length) {
@@ -1296,8 +1359,8 @@ function PhotoViewer(props: {
   photoKey: string;
   title: string;
   onClose: () => void;
-  onRetake: () => void;
-  onDelete: () => void;
+  onRetake?: () => void;
+  onDelete?: () => void;
 }) {
   const [data, setData] = useState<string | null>(null);
   const [state, setState] = useState<'loading' | 'ok' | 'missing'>('loading');
@@ -1348,16 +1411,18 @@ function PhotoViewer(props: {
         </div>
         <div className="ph-actions">
           <button type="button" className="btn btn-gold" disabled={!data} onClick={share}>📤 שתף</button>
-          <button type="button" className="btn" onClick={props.onRetake}>📸 צלם מחדש</button>
-          <button
-            type="button"
-            className="btn btn-danger"
-            onClick={() => {
-              if (window.confirm('למחוק את התמונה?')) props.onDelete();
-            }}
-          >
-            🗑 מחק
-          </button>
+          {props.onRetake && <button type="button" className="btn" onClick={props.onRetake}>📸 צלם מחדש</button>}
+          {props.onDelete && (
+            <button
+              type="button"
+              className="btn btn-danger"
+              onClick={() => {
+                if (window.confirm('למחוק את התמונה?')) props.onDelete?.();
+              }}
+            >
+              🗑 מחק
+            </button>
+          )}
         </div>
         {msg && <div className="toast-inline">{msg}</div>}
       </div>
@@ -1367,6 +1432,19 @@ function PhotoViewer(props: {
 
 function MainApp() {
   const [branches, setBranches] = useState<Branch[]>(() => loadInitialBranches());
+  // built-in nicknames plus the ones saved from photographed delivery notes
+  const allAliases = useMemo(() => {
+    const out: Record<string, string[]> = { ...BRANCH_ALIASES };
+    branches.forEach((b) => {
+      if (b.aliases?.length) out[b.id] = [...(out[b.id] || []), ...b.aliases];
+    });
+    return out;
+  }, [branches]);
+  function learnAlias(id: string, name: string) {
+    setBranches((prev) =>
+      prev.map((b) => (b.id === id && !(b.aliases || []).includes(name) ? { ...b, aliases: [...(b.aliases || []), name].slice(-10) } : b))
+    );
+  }
   // one-time fix of saved data: runs again after the cloud list loads, and does nothing once fixed or edited by hand
   useEffect(() => {
     const fixed = fixHastokModiin(branches, HASTOK_MODIIN_DEFAULTS);
@@ -1390,13 +1468,19 @@ function MainApp() {
     return [];
   });
 
-  const [tab, setTab] = useState<'weekly' | 'route' | 'run' | 'branches' | 'backup'>('weekly');
+  const [tab, setTab] = useState<'weekly' | 'route' | 'run' | 'branches' | 'gallery' | 'backup'>('weekly');
   const [runView, setRunView] = useState<'load' | 'driver' | 'report'>('driver');
   const [failPickId, setFailPickId] = useState<string | null>(null);
+  // driver pressed סופק at a stop with returns: ask whether he took them before marking it
+  const [retAskId, setRetAskId] = useState<string | null>(null);
+  // clean driver screen: which stop is opened by hand (null = the next open stop) and the extra-actions row
+  const [drvOpenId, setDrvOpenId] = useState<string | null>(null);
+  const [drvMore, setDrvMore] = useState(false);
   const [reportToast, setReportToast] = useState('');
   const [branchLimit, setBranchLimit] = useState<number>(40);
   // today in Israel; on Friday and Saturday the next work day is Sunday
   const [selectedDay, setSelectedDay] = useState<DayCode>(() => DAYS_LIST[israelDayIndex()] || 'א');
+  const notify = useNotifySent(selectedDay);
 
   // days that also run the contractor's truck (each truck has its own stops and its own 10-stop limit)
   const [contractorDaysSet, setContractorDaysSet] = useState<DayCode[]>(() => {
@@ -1413,6 +1497,21 @@ function MainApp() {
       return Array.isArray(raw) ? raw.filter((d) => DAYS_LIST.includes(d)) : [];
     } catch {
       return [];
+    }
+  });
+  const [zoneAgents, setZoneAgents] = useState<ZoneAgents>(() => {
+    try {
+      return cleanZoneAgents(JSON.parse(localStorage.getItem(ZONE_AGENTS_KEY) || '{}'), ZONE_IDS);
+    } catch {
+      return {};
+    }
+  });
+  const [zoneAgentsDraft, setZoneAgentsDraft] = useState<ZoneAgents | null>(null);
+  const [photoLog, setPhotoLog] = useState<PhotoLog>(() => {
+    try {
+      return cleanPhotoLog(JSON.parse(localStorage.getItem(PHOTO_LOG_KEY) || '{}'));
+    } catch {
+      return {};
     }
   });
   const [selectedTruck, setSelectedTruck] = useState<TruckId>('main');
@@ -1540,6 +1639,8 @@ function MainApp() {
   const remoteO = useRef<Record<string, string>>({});
   // days that have the contractor's truck, as the cloud last had them (cd: { 'א': true, ... })
   const remoteCd = useRef<string>('');
+  // zone agents as the cloud last had them (za: { north: { name, phone }, ... })
+  const remoteZa = useRef<string>(zoneAgentsKey({}, ZONE_IDS));
   const syncReady = useRef<boolean>(false);
   const freshConnect = useRef<boolean>(false);
   const lastV = useRef<string | undefined>(undefined);
@@ -1547,8 +1648,8 @@ function MainApp() {
   const lastFullO = useRef<number>(0);
   const lastFullB = useRef<number>(0);
   const backupCheckedFor = useRef<string>('');
-  const stateRef = useRef({ branches, weeklyOrders, contractorDaysSet });
-  stateRef.current = { branches, weeklyOrders, contractorDaysSet };
+  const stateRef = useRef({ branches, weeklyOrders, contractorDaysSet, zoneAgents, photoLog });
+  stateRef.current = { branches, weeklyOrders, contractorDaysSet, zoneAgents, photoLog };
   const busy = useRef<boolean>(false);
 
   function snapshotMaps(bs: Branch[], os: WeeklyOrder[]) {
@@ -1674,7 +1775,13 @@ function MainApp() {
       patch['cd'] = cdObject(cd);
       ordersChanged = true;
     }
-    return { patch, b, o, cd, branchesChanged, ordersChanged };
+    let branchesOrZaChanged = branchesChanged;
+    const za = zoneAgentsKey(stateRef.current.zoneAgents, ZONE_IDS);
+    if (za !== remoteZa.current) {
+      patch['za'] = zoneAgentsObject(stateRef.current.zoneAgents, ZONE_IDS);
+      branchesOrZaChanged = true;
+    }
+    return { patch, b, o, cd, za, branchesChanged: branchesOrZaChanged, ordersChanged };
   }
 
   async function readMeta(code: string): Promise<{ v?: string; bv?: string; lastBackup?: string }> {
@@ -1685,7 +1792,7 @@ function MainApp() {
   }
 
   async function pushIfNeeded(code: string) {
-    const { patch, b, o, cd, branchesChanged, ordersChanged } = buildPatch();
+    const { patch, b, o, cd, za, branchesChanged, ordersChanged } = buildPatch();
     if (!branchesChanged && !ordersChanged) return;
     // if nobody else wrote since our last read, we can skip downloading our own change back
     let before: { v?: string; bv?: string } = {};
@@ -1706,6 +1813,7 @@ function MainApp() {
     remoteB.current = b;
     remoteO.current = o;
     remoteCd.current = cd;
+    remoteZa.current = za;
     if (before.v === lastV.current) lastV.current = v;
     if (branchesChanged && before.bv === lastBv.current) lastBv.current = v;
     saveSyncBase(code);
@@ -1734,10 +1842,11 @@ function MainApp() {
       markSyncOk();
       return;
     }
-    const [rawO, rawB, rawCd] = await Promise.all([
+    const [rawO, rawB, rawCd, rawZa] = await Promise.all([
       needO ? getJson(`${code}/o`) : null,
       needB ? getJson(`${code}/b`) : null,
       needO ? getJson(`${code}/cd`) : null,
+      needB ? getJson(`${code}/za`) : null,
     ]);
     // local edits still waiting to go up: push them first, read again next round
     const pending = buildPatch();
@@ -1771,6 +1880,12 @@ function MainApp() {
           setBranches(list);
         }
       }
+      const cloudZa = cleanZoneAgents(rawZa, ZONE_IDS);
+      const cloudZaKey = zoneAgentsKey(cloudZa, ZONE_IDS);
+      if (cloudZaKey !== remoteZa.current) {
+        remoteZa.current = cloudZaKey;
+        setZoneAgents(cloudZa);
+      }
       lastBv.current = meta.bv;
       lastFullB.current = now;
     }
@@ -1793,11 +1908,12 @@ function MainApp() {
   // first connection (and again after a failed start, e.g. the app opened with no signal)
   async function startSync(code: string, isCancelled: () => boolean) {
     // read the parts one by one, never the whole node: it also holds the pallet photos
-    const [mB, mO, mCd, mMeta] = await Promise.all([
+    const [mB, mO, mCd, mMeta, mZa] = await Promise.all([
       getJson(`${code}/b`),
       getJson(`${code}/o`),
       getJson(`${code}/cd`),
       getJson(`${code}/meta`),
+      getJson(`${code}/za`),
     ]);
     const data = mB || mO || mCd || mMeta ? { b: mB, o: mO, cd: mCd, meta: mMeta } : null;
     if (isCancelled()) return;
@@ -1814,6 +1930,7 @@ function MainApp() {
           b: Object.fromEntries(Object.entries(snap.b).map(([k, x]) => [k, JSON.parse(x)])),
           o: Object.fromEntries(Object.entries(snap.o).map(([k, x]) => [k, JSON.parse(x)])),
           cd: cdObject(cdKey(local.contractorDaysSet)),
+          za: zoneAgentsObject(local.zoneAgents, ZONE_IDS),
           meta: { v, bv: v },
         }),
       });
@@ -1821,6 +1938,7 @@ function MainApp() {
       remoteB.current = snap.b;
       remoteO.current = snap.o;
       remoteCd.current = cdKey(local.contractorDaysSet);
+      remoteZa.current = zoneAgentsKey(local.zoneAgents, ZONE_IDS);
       lastV.current = v;
       lastBv.current = v;
       setSyncMsg('הקוד חדש: העליתי את הנתונים מהמכשיר הזה לענן.');
@@ -1902,6 +2020,14 @@ function MainApp() {
         setContractorDaysSet(cdList(cloudCd));
       } else {
         remoteCd.current = '';
+      }
+      // same for the zone agents: the cloud decides, unless a phone joining for the first time finds none there
+      const cloudZa = cleanZoneAgents(mZa, ZONE_IDS);
+      if (Object.keys(cloudZa).length > 0 || !freshConnect.current) {
+        remoteZa.current = zoneAgentsKey(cloudZa, ZONE_IDS);
+        setZoneAgents(cloudZa);
+      } else {
+        remoteZa.current = zoneAgentsKey({}, ZONE_IDS);
       }
       await removeJunk(code, rb.junk, ro.junk);
       const kept: string[] = [];
@@ -2033,9 +2159,25 @@ function MainApp() {
         if (syncReady.current) {
           dailyCloudBackup(syncCode).catch(() => {});
           photoFlushPending(syncCode).catch(() => {});
+          const log = stateRef.current.photoLog;
+          const expired = new Set(expiredKeys(log, israelDate()));
+          if (expired.size) {
+            expired.forEach((k) => {
+              if (!stateRef.current.weeklyOrders.some((o) => o.photo === k)) photoLocalPut(k, null);
+            });
+            setPhotoLog((prev) => {
+              const next = { ...prev };
+              expired.forEach((k) => delete next[k]);
+              return next;
+            });
+            photoLogCloudPatch(syncCode, Object.fromEntries([...expired].map((k) => [k, null]))).catch(() => {});
+          }
           photoPrune(
             syncCode,
-            new Set(stateRef.current.weeklyOrders.map((o) => o.photo || '').filter(Boolean))
+            new Set([
+              ...stateRef.current.weeklyOrders.map((o) => o.photo || '').filter(Boolean),
+              ...Object.keys(log).filter((k) => !expired.has(k)),
+            ])
           ).catch(() => {});
         }
       } catch {
@@ -2082,7 +2224,7 @@ function MainApp() {
     }, 900);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [branches, weeklyOrders, contractorDaysSet, syncCode]);
+  }, [branches, weeklyOrders, contractorDaysSet, zoneAgents, syncCode]);
 
   function connectSync(code: string) {
     const c = code.trim().toLowerCase();
@@ -2110,6 +2252,7 @@ function MainApp() {
     remoteB.current = {};
     remoteO.current = {};
     remoteCd.current = '';
+    remoteZa.current = zoneAgentsKey({}, ZONE_IDS);
     lastV.current = undefined;
     lastBv.current = undefined;
     setCloudBackups(null);
@@ -2236,13 +2379,13 @@ function MainApp() {
     if (chainToks.length === 0 && cityToks.length === 0) return [];
     return branches
       .filter((b) => {
-        const aka = (BRANCH_ALIASES[b.id] || []).join(' ');
+        const aka = (allAliases[b.id] || []).join(' ');
         const chainHay = `${b.chain} ${b.name} ${aka}`;
         const cityHay = `${b.city} ${b.address || ''} ${b.name} ${aka}`;
         return chainToks.every((t) => chainHay.includes(t)) && cityToks.every((t) => cityHay.includes(t));
       })
       .sort((a, b) => a.city.localeCompare(b.city, 'he') || a.name.localeCompare(b.name, 'he'));
-  }, [orderBranchInput, orderCityInput, branches]);
+  }, [orderBranchInput, orderCityInput, branches, allAliases]);
 
   const openOrderDayByBranch = useMemo(() => {
     const m: Record<string, DayCode> = {};
@@ -2285,6 +2428,39 @@ function MainApp() {
     });
     return (d: DayCode) => on.has(d);
   }, [vanDaysSet, dayOrders]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(ZONE_AGENTS_KEY, JSON.stringify(zoneAgents));
+    } catch {
+      /* storage full or blocked */
+    }
+  }, [zoneAgents]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(PHOTO_LOG_KEY, JSON.stringify(photoLog));
+    } catch {
+      /* storage full or blocked */
+    }
+  }, [photoLog]);
+
+  // the agent the driver calls: the branch card's own agent, or else the agent of the branch's zone
+  function withAgent(b: Branch): Branch {
+    return { ...b, ...agentForBranch(b, zoneAgents[zoneOfBranch(b)]) };
+  }
+
+  function saveZoneAgents() {
+    if (!zoneAgentsDraft) return;
+    const bad = badZonePhones(zoneAgentsDraft);
+    if (bad.length > 0) {
+      const names = bad.map((z) => ZONES.find((x) => x.id === z)?.label || z).join(', ');
+      window.alert(`הטלפון של הסוכן לא נראה כמו מספר ישראלי (${names}). אפשר לכתוב למשל 050-1234567.`);
+      return;
+    }
+    setZoneAgents(cleanZoneAgents(zoneAgentsDraft, ZONE_IDS));
+    setZoneAgentsDraft(null);
+  }
 
   useEffect(() => {
     try {
@@ -2760,6 +2936,64 @@ function MainApp() {
     window.setTimeout(() => setPhotoToast(''), 3000);
   }
 
+  // what the gallery keeps about a photo: the branch of the stop and when it was taken
+  function photoEntryFor(orderIds: string[], at: string): PhotoEntry | null {
+    const o = weeklyOrders.find((x) => orderIds.includes(x.id));
+    if (!o) return null;
+    const b = branches.find((x) => x.id === o.branchId);
+    return { b: o.branchId, n: b?.name || o.branchName, c: b?.city || o.city, ch: b?.chain || '', at };
+  }
+
+  function photoLogChange(add: Record<string, PhotoEntry>, remove: string[]) {
+    setPhotoLog((prev) => {
+      const next = { ...prev, ...add };
+      remove.forEach((k) => delete next[k]);
+      return next;
+    });
+    if (syncCode) {
+      const patch: Record<string, PhotoEntry | null> = { ...add };
+      remove.forEach((k) => (patch[k] = null));
+      photoLogCloudPatch(syncCode, patch).catch(() => {});
+    }
+  }
+
+  // gallery: bring in photos taken on other phones, and record photos of current orders taken before the record existed
+  const [galleryMsg, setGalleryMsg] = useState('');
+  const [galleryView, setGalleryView] = useState<{ key: string; title: string } | null>(null);
+  useEffect(() => {
+    if (tab !== 'gallery') return;
+    let alive = true;
+    (async () => {
+      const local = stateRef.current.photoLog;
+      const add: PhotoLog = {};
+      for (const o of stateRef.current.weeklyOrders) {
+        if (!o.photo || local[o.photo] || add[o.photo]) continue;
+        const b = stateRef.current.branches.find((x) => x.id === o.branchId);
+        add[o.photo] = { b: o.branchId, n: b?.name || o.branchName, c: b?.city || o.city, ch: b?.chain || '', at: dayOfKey(o.photo) };
+      }
+      let cloud: PhotoLog | null = null;
+      if (syncCode) {
+        setGalleryMsg('טוען תמונות מהענן…');
+        cloud = await photoLogCloudGet(syncCode);
+        if (!alive) return;
+        setGalleryMsg(cloud ? '' : 'אין חיבור לענן כרגע, מוצגות רק התמונות שבטלפון הזה.');
+      }
+      const merged = { ...(cloud || {}), ...local, ...add };
+      const expired = expiredKeys(merged, israelDate());
+      expired.forEach((k) => delete merged[k]);
+      setPhotoLog(merged);
+      if (syncCode && cloud) {
+        const up: Record<string, PhotoEntry | null> = {};
+        for (const [k, e] of Object.entries(merged)) if (!cloud[k]) up[k] = e;
+        for (const k of expired) if (cloud[k]) up[k] = null;
+        photoLogCloudPatch(syncCode, up).catch(() => {});
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [tab, syncCode]);
+
   async function onPhotoPicked(file: File | undefined) {
     const target = photoTargetRef.current;
     photoTargetRef.current = null;
@@ -2783,6 +3017,8 @@ function MainApp() {
         photoLocalPut(k, null);
         if (syncCode) photoCloudPut(syncCode, k, null);
       });
+      const entry = photoEntryFor(target.orderIds, `${israelDate()} ${israelTime()}`);
+      photoLogChange(entry ? { [key]: entry } : {}, [...oldKeys]);
       showPhotoToast(
         !syncCode ? '📸 התמונה נשמרה בטלפון' : uploaded ? '📸 התמונה נשמרה ועלתה לענן' : '📸 נשמרה בטלפון, תעלה לענן כשתחזור קליטה'
       );
@@ -2798,6 +3034,7 @@ function MainApp() {
     photoLocalPut(key, null);
     photoPendingSet(photoPendingList().filter((k) => k !== key));
     if (syncCode) photoCloudPut(syncCode, key, null);
+    photoLogChange({}, [key]);
     setPhotoView(null);
   }
 
@@ -2836,7 +3073,8 @@ function MainApp() {
   }
 
   // driver screen: mark every order of this branch on the selected day
-  function setStopStatus(branchId: string, status: 'done' | 'failed' | null, reason = '') {
+  // retTaken: at a stop with returns, whether the driver took them (asked when he presses סופק)
+  function setStopStatus(branchId: string, status: 'done' | 'failed' | null, reason = '', retTaken?: 'yes' | 'no') {
     const at = nowHHMM();
     setWeeklyOrders((prev) =>
       prev.map((o) =>
@@ -2846,6 +3084,7 @@ function MainApp() {
               status: status || undefined,
               failReason: status === 'failed' ? reason : undefined,
               statusAt: status ? at : undefined,
+              retTaken: status === 'done' ? retTaken : undefined,
               delivered: status === 'done',
             }
           : o
@@ -2853,6 +3092,7 @@ function MainApp() {
     );
     setBranches((prev) => prev.map((b) => (b.id === branchId ? { ...b, delivered: status === 'done' } : b)));
     setFailPickId(null);
+    setRetAskId(null);
   }
 
   function toggleLoaded(branchId: string, value: boolean) {
@@ -2923,6 +3163,18 @@ function MainApp() {
       normalized.supplierGps = point;
     } else {
       normalized.supplierGps = '';
+    }
+    normalized.agentName = (normalized.agentName || '').trim();
+    normalized.agentPhone = (normalized.agentPhone || '').trim();
+    if (normalized.agentPhone && !localPhone(normalized.agentPhone)) {
+      window.alert('הטלפון של הסוכן לא נראה כמו מספר ישראלי. אפשר לכתוב למשל 050-1234567.');
+      return;
+    }
+    normalized.contactName = (normalized.contactName || '').trim();
+    normalized.contactPhone = (normalized.contactPhone || '').trim();
+    if (normalized.contactPhone && !localPhone(normalized.contactPhone)) {
+      window.alert('הטלפון של איש הקשר לא נראה כמו מספר ישראלי. אפשר לכתוב למשל 050-1234567.');
+      return;
     }
 
     if (isAddingNew) {
@@ -3389,6 +3641,8 @@ function MainApp() {
           pallets: st.orders.reduce((sum, o) => sum + (o.pallets || 0), 0),
           loaded: st.orders.every((o) => o.loaded),
           hasReturns: st.orders.some((o) => o.hasReturns) || st.branch.hasReturns,
+          returnsNote: st.orders.find((o) => o.hasReturns && o.returnsNote)?.returnsNote || (st.branch.hasReturns ? st.branch.returnsNote : '') || '',
+          retTaken: st.orders.find((o) => o.retTaken)?.retTaken,
         };
       });
   }, [stopsWithEta, dayOrders, selectedDay, selectedTruck]);
@@ -3417,6 +3671,13 @@ function MainApp() {
       runStops
         .filter((s) => s.status === 'failed')
         .forEach((s) => lines.push(`• ${s.branch.name}, ${s.branch.city}${s.failReason ? ` (${s.failReason})` : ''}`));
+    }
+    const retNo = runStops.filter((s) => s.status === 'done' && s.retTaken === 'no');
+    const retYes = runStops.filter((s) => s.status === 'done' && s.retTaken === 'yes');
+    if (retYes.length > 0) lines.push(`🔄 החזרות נלקחו: ${retYes.map((s) => s.branch.name).join(', ')}`);
+    if (retNo.length > 0) {
+      lines.push(`⚠️ החזרות לא נלקחו: ${retNo.length}`);
+      retNo.forEach((s) => lines.push(`• ${s.branch.name}, ${s.branch.city}`));
     }
     if (runCounts.open > 0) {
       lines.push(`⏳ עוד לא סומן: ${runCounts.open}`);
@@ -3646,6 +3907,9 @@ function MainApp() {
         </button>
         <button type="button" className={tab === 'branches' ? 'active' : ''} aria-current={tab === 'branches' ? 'page' : undefined} onClick={() => setTab('branches')}>
           סניפים
+        </button>
+        <button type="button" className={tab === 'gallery' ? 'active' : ''} aria-current={tab === 'gallery' ? 'page' : undefined} onClick={() => setTab('gallery')}>
+          🖼 גלריה
         </button>
         <button type="button" className={tab === 'backup' ? 'active' : ''} aria-current={tab === 'backup' ? 'page' : undefined} onClick={() => setTab('backup')}>
           גיבוי
@@ -3904,6 +4168,58 @@ function MainApp() {
               </div>
               <div className="grid-2">
                 <label>
+                  שם הסוכן (אופציונלי)
+                  <input
+                    value={editingBranch.agentName || ''}
+                    onChange={(e) => setEditingBranch({ ...editingBranch, agentName: e.target.value })}
+                    placeholder={zoneAgents[zoneOfBranch(editingBranch)]?.name ? `סוכן האזור: ${zoneAgents[zoneOfBranch(editingBranch)]?.name}` : 'שם הסוכן'}
+                  />
+                </label>
+                <label>
+                  טלפון הסוכן – רק אם שונה מסוכן האזור
+                  <input
+                    dir="ltr"
+                    type="tel"
+                    value={editingBranch.agentPhone || ''}
+                    onChange={(e) => setEditingBranch({ ...editingBranch, agentPhone: e.target.value })}
+                    placeholder="050-0000000"
+                  />
+                </label>
+              </div>
+              <div className="grid-2">
+                <label>
+                  איש קשר לתיאום אספקה
+                  <select
+                    value={editingBranch.contactRole || 'storekeeper'}
+                    onChange={(e) => setEditingBranch({ ...editingBranch, contactRole: e.target.value === 'manager' ? 'manager' : 'storekeeper' })}
+                  >
+                    <option value="storekeeper">מחסנאי</option>
+                    <option value="manager">מנהל סניף</option>
+                  </select>
+                </label>
+                <label>
+                  שם איש הקשר
+                  <input
+                    value={editingBranch.contactName || ''}
+                    onChange={(e) => setEditingBranch({ ...editingBranch, contactName: e.target.value })}
+                    placeholder="שם"
+                  />
+                </label>
+              </div>
+              <div className="grid-2">
+                <label>
+                  נייד של איש הקשר (לוואטסאפ בזמן העמסה)
+                  <input
+                    dir="ltr"
+                    type="tel"
+                    value={editingBranch.contactPhone || ''}
+                    onChange={(e) => setEditingBranch({ ...editingBranch, contactPhone: e.target.value })}
+                    placeholder="050-0000000"
+                  />
+                </label>
+              </div>
+              <div className="grid-2">
+                <label>
                   יום חלוקה קבוע
                   <select
                     value={editingBranch.day}
@@ -4089,6 +4405,14 @@ function MainApp() {
                   <button type="button" onClick={() => setOrderPalletsInput(orderPalletsInput + 1)}>+</button>
                 </div>
               </div>
+              <NoteScan
+                mode="order"
+                branches={branches}
+                aliases={allAliases}
+                onPick={(b) => addOrderFor(b)}
+                onLearn={(b, name) => learnAlias(b.id, name)}
+                hint={(b) => (openOrderDayByBranch[b.id] ? `כבר בלוח ביום ${DAY_SHORT_LABELS[openOrderDayByBranch[b.id]]}` : DAY_SHORT_LABELS[slotDayFor(b)])}
+              />
               <div className="qa-truck">
                 <span>משאית:</span>
                 <button type="button" className={`chip ${quickTruck === 'main' ? 'on' : ''}`} onClick={() => setQuickTruck('main')}>
@@ -4129,7 +4453,7 @@ function MainApp() {
                     <button key={b.id} type="button" className="qa-item" onClick={() => addOrderFor(b)}>
                       <b>{b.name}</b>
                       <span>
-                        {BRANCH_ALIASES[b.id] ? `"${BRANCH_ALIASES[b.id][0]}" • ` : ''}
+                        {allAliases[b.id] ? `"${allAliases[b.id][0]}" • ` : ''}
                         {b.city}
                         {b.address ? ` • ${b.address}` : ''}
                         {openOrderDayByBranch[b.id] ? ` • כבר בלוח ביום ${DAY_SHORT_LABELS[openOrderDayByBranch[b.id]]}` : ''}
@@ -5237,7 +5561,7 @@ function MainApp() {
             </div>
             <div className="truck-switch">
               <button type="button" className={selectedTruck === 'main' ? 'on' : ''} onClick={() => setSelectedTruck('main')}>
-                🚚 ראשית <small>{stopsByDayTruck(selectedDay, 'main')}/{DAY_STOP_LIMIT}</small>
+                🚚 משאית חברה <small>{stopsByDayTruck(selectedDay, 'main')}/{DAY_STOP_LIMIT}</small>
               </button>
               {contractorOn(selectedDay) ? (
                 <button type="button" className={selectedTruck === 'contractor' ? 'on' : ''} onClick={() => setSelectedTruck('contractor')}>
@@ -5292,8 +5616,25 @@ function MainApp() {
                     <div className="run-progress">
                       <span style={{ width: `${(runCounts.loaded / runCounts.total) * 100}%` }} />
                     </div>
+                    <NoteScan
+                      mode="load"
+                      branches={branches}
+                      aliases={allAliases}
+                      onLearn={(b, name) => learnAlias(b.id, name)}
+                      lineIds={new Set(runStops.map((st) => st.branch.id))}
+                      onPick={(b) => toggleLoaded(b.id, true)}
+                      onUndo={(b) => toggleLoaded(b.id, false)}
+                    />
+                    <NotifyAllBar
+                      branches={[...runStops].reverse().map((st) => st.branch)}
+                      deliveryDay={DAYS_LIST.indexOf(selectedDay)}
+                      today={israelDayIndex()}
+                      isSent={notify.isSent}
+                      onSent={notify.markSent}
+                    />
                     {[...runStops].reverse().map((st, i) => (
-                      <label key={st.branch.id} className={`load-row ${st.loaded ? 'is-loaded' : ''}`}>
+                      <div key={st.branch.id} className="load-item">
+                      <label className={`load-row ${st.loaded ? 'is-loaded' : ''}`}>
                         <input type="checkbox" checked={st.loaded} onChange={(e) => toggleLoaded(st.branch.id, e.target.checked)} />
                         <span className="load-num">{i + 1}</span>
                         <span className="load-body">
@@ -5306,81 +5647,180 @@ function MainApp() {
                         </span>
                         <span className="load-pl">{st.pallets}<small>משטחים</small></span>
                       </label>
-                    ))}
-                  </div>
-                )}
-
-                {runView === 'driver' && (
-                  <div className="card">
-                    <h2>
-                      קו יום {DAY_SHORT_LABELS[selectedDay]} • {runCounts.done + runCounts.failed} מתוך {runCounts.total} סומנו
-                    </h2>
-                    <div className="run-progress">
-                      <span style={{ width: `${((runCounts.done + runCounts.failed) / runCounts.total) * 100}%` }} />
-                    </div>
-                    {runStops.map((st) => (
-                      <div key={st.branch.id} className={`drv-row drv-${st.status}`}>
-                        <div className="drv-top">
-                          <span className="drv-num">A{st.num}</span>
-                          <span className="drv-body">
-                            <b>{st.branch.name}</b>
-                            <small>
-                              {st.eta} •{' '}
-                              {st.branch.address
-                                ? st.branch.address.includes(st.branch.city)
-                                  ? st.branch.address
-                                  : `${st.branch.address}, ${st.branch.city}`
-                                : st.branch.city}{' '}
-                              • {st.pallets} משטחים
-                              {st.branch.requiresEuroPallet ? ' • 🚨 יורו' : ''}
-                              {st.hasReturns ? ' • 🔄 החזרות' : ''}
-                            </small>
-                          </span>
-                          <a className="btn btn-xs" href={buildWazeLinkForBranch(st.branch)} target="_blank" rel="noreferrer">
-                            Waze
-                          </a>
-                        </div>
-                        {st.status === 'open' && failPickId !== st.branch.id && (
-                          <div className="drv-actions">
-                            <button type="button" className="btn drv-ok" onClick={() => setStopStatus(st.branch.id, 'done')}>
-                              ✅ סופק
-                            </button>
-                            <button type="button" className="btn drv-no" onClick={() => setFailPickId(st.branch.id)}>
-                              ❌ לא סופק
-                            </button>
-                          </div>
-                        )}
-                        {st.status === 'open' && failPickId === st.branch.id && (
-                          <div className="drv-reasons">
-                            <small>למה לא סופק?</small>
-                            <div>
-                              {['סגור', 'סירבו לקבל', 'אין מקום', 'לא הספקתי', 'אחר'].map((r) => (
-                                <button key={r} type="button" className="pill" onClick={() => setStopStatus(st.branch.id, 'failed', r)}>
-                                  {r}
-                                </button>
-                              ))}
-                              <button type="button" className="pill" onClick={() => setFailPickId(null)}>
-                                ביטול
-                              </button>
-                            </div>
-                          </div>
-                        )}
-                        {st.status !== 'open' && (
-                          <div className="drv-mark">
-                            <span>
-                              {st.status === 'done' ? '✅ סופק' : `❌ לא סופק${st.failReason ? `: ${st.failReason}` : ''}`}
-                              {st.statusAt ? ` • ${st.statusAt}` : ''}
-                            </span>
-                            <button type="button" className="btn btn-xs" onClick={() => setStopStatus(st.branch.id, null)}>
-                              בטל סימון
-                            </button>
-                          </div>
-                        )}
-                        <div className="drv-photo">{photoButton(st.orders, st.branch.name)}</div>
+                      <div className="load-notify">
+                        <NotifyButton
+                          branch={st.branch}
+                          deliveryDay={DAYS_LIST.indexOf(selectedDay)}
+                          today={israelDayIndex()}
+                          sent={notify.isSent(st.branch.id)}
+                          onSent={() => notify.markSent(st.branch.id)}
+                        />
+                      </div>
                       </div>
                     ))}
                   </div>
                 )}
+
+                {runView === 'driver' && (() => {
+                  const current = runStops.find((st) => st.status === 'open');
+                  const openId = drvOpenId && runStops.some((st) => st.branch.id === drvOpenId) ? drvOpenId : current?.branch.id;
+                  const where = (b: Branch) =>
+                    b.address ? (b.address.includes(b.city) ? b.address : `${b.address}, ${b.city}`) : b.city;
+                  return (
+                    <div className="card drv-clean">
+                      <div className="drv-head">
+                        <b>
+                          {runCounts.done} מתוך {runCounts.total} סופקו
+                        </b>
+                        <small>
+                          {runCounts.failed > 0 ? `${runCounts.failed} לא סופקו • ` : ''}
+                          {runCounts.open} נשארו • {DAY_SHORT_LABELS[selectedDay]}
+                        </small>
+                      </div>
+                      <div className="run-progress">
+                        <span style={{ width: `${((runCounts.done + runCounts.failed) / runCounts.total) * 100}%` }} />
+                      </div>
+                      {!current && <div className="drv-alldone">🎉 כל העצירות סומנו. הדוח מחכה בלשונית דוח.</div>}
+                      <div className="drv-list">
+                        {runStops.map((st) => {
+                          const isOpen = st.branch.id === openId;
+                          const isCurrent = st.branch.id === current?.branch.id;
+                          if (!isOpen) {
+                            return (
+                              <button
+                                key={st.branch.id}
+                                type="button"
+                                className={`drv-slim drv-${st.status}`}
+                                onClick={() => {
+                                  setDrvOpenId(st.branch.id);
+                                  setDrvMore(false);
+                                  setFailPickId(null);
+                                  setRetAskId(null);
+                                }}
+                              >
+                                <span className="drv-dot">{st.status === 'done' ? '✓' : st.status === 'failed' ? '✕' : st.num}</span>
+                                <span className="drv-slim-body">
+                                  <b>{st.branch.name}</b>
+                                  <small>
+                                    {st.status === 'open'
+                                      ? `${st.branch.city} • ${st.pallets} משטחים`
+                                      : st.status === 'done'
+                                      ? `סופק${st.statusAt ? ` ${st.statusAt}` : ''}${st.retTaken === 'yes' ? ' • 🔄 החזרות נלקחו' : st.retTaken === 'no' ? ' • ⚠️ החזרות לא נלקחו' : ''}`
+                                      : `לא סופק${st.failReason ? `: ${st.failReason}` : ''}`}
+                                  </small>
+                                </span>
+                                <span className="drv-slim-time">{st.status === 'open' ? st.eta : ''}</span>
+                              </button>
+                            );
+                          }
+                          return (
+                            <div key={st.branch.id} className={`drv-cur drv-${st.status}`}>
+                              <div className="drv-cur-top">
+                                <span className="drv-dot">{st.status === 'done' ? '✓' : st.status === 'failed' ? '✕' : st.num}</span>
+                                <span className="drv-body">
+                                  <small className="drv-tag">{isCurrent ? 'העצירה הבאה' : `עצירה ${st.num}`} • {st.eta}</small>
+                                  <b>{st.branch.name}</b>
+                                  <small>{where(st.branch)}</small>
+                                </span>
+                                {drvOpenId && !isCurrent && (
+                                  <button type="button" className="drv-close" aria-label="סגור" onClick={() => setDrvOpenId(null)}>
+                                    ✕
+                                  </button>
+                                )}
+                              </div>
+                              <div className="drv-chips">
+                                <span>{st.pallets} משטחים</span>
+                                {st.branch.requiresEuroPallet && <span className="warn">🚨 יורו בלבד</span>}
+                                {st.hasReturns && <span>🔄 החזרות</span>}
+                              </div>
+                              {st.status === 'open' && (
+                                <a className="btn drv-nav" href={buildWazeLinkForBranch(st.branch)} target="_blank" rel="noreferrer">
+                                  🧭 ניווט
+                                </a>
+                              )}
+                              {st.status === 'open' && failPickId !== st.branch.id && retAskId !== st.branch.id && (
+                                <div className="drv-actions">
+                                  <button
+                                    type="button"
+                                    className="btn drv-ok"
+                                    onClick={() => {
+                                      if (st.hasReturns) {
+                                        setRetAskId(st.branch.id);
+                                        return;
+                                      }
+                                      setStopStatus(st.branch.id, 'done');
+                                      setDrvOpenId(null);
+                                      setDrvMore(false);
+                                    }}
+                                  >
+                                    ✓ סופק
+                                  </button>
+                                  <button type="button" className="btn drv-no" onClick={() => { setFailPickId(st.branch.id); setRetAskId(null); }}>
+                                    ✕ לא סופק
+                                  </button>
+                                </div>
+                              )}
+                              {st.status === 'open' && retAskId === st.branch.id && (
+                                <div className="drv-ret-ask">
+                                  <b>🔄 בסניף הזה יש החזרות. לקחת אותן?</b>
+                                  {st.returnsNote && <small>{st.returnsNote}</small>}
+                                  <div className="drv-actions">
+                                    <button type="button" className="btn drv-ok" onClick={() => { setStopStatus(st.branch.id, 'done', '', 'yes'); setDrvOpenId(null); setDrvMore(false); }}>
+                                      ✓ כן, לקחתי
+                                    </button>
+                                    <button type="button" className="btn drv-no" onClick={() => { setStopStatus(st.branch.id, 'done', '', 'no'); setDrvOpenId(null); setDrvMore(false); }}>
+                                      ✕ לא לקחתי
+                                    </button>
+                                  </div>
+                                  <button type="button" className="pill" onClick={() => setRetAskId(null)}>
+                                    ביטול
+                                  </button>
+                                </div>
+                              )}
+                              {st.status === 'open' && failPickId === st.branch.id && (
+                                <div className="drv-reasons">
+                                  <small>למה לא סופק?</small>
+                                  <div>
+                                    {['סגור', 'סירבו לקבל', 'אין מקום', 'לא הספקתי', 'אחר'].map((r) => (
+                                      <button key={r} type="button" className="pill" onClick={() => { setStopStatus(st.branch.id, 'failed', r); setFailPickId(null); setDrvOpenId(null); setDrvMore(false); }}>
+                                        {r}
+                                      </button>
+                                    ))}
+                                    <button type="button" className="pill" onClick={() => setFailPickId(null)}>
+                                      ביטול
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+                              {st.status !== 'open' && (
+                                <div className="drv-mark">
+                                  <span>
+                                    {st.status === 'done' ? '✓ סופק' : `✕ לא סופק${st.failReason ? `: ${st.failReason}` : ''}`}
+                                    {st.statusAt ? ` • ${st.statusAt}` : ''}
+                                    {st.status === 'done' && st.retTaken === 'yes' ? ' • 🔄 החזרות נלקחו' : ''}
+                                    {st.status === 'done' && st.retTaken === 'no' ? ' • ⚠️ החזרות לא נלקחו' : ''}
+                                  </span>
+                                  <button type="button" className="btn btn-xs" onClick={() => setStopStatus(st.branch.id, null)}>
+                                    בטל סימון
+                                  </button>
+                                </div>
+                              )}
+                              <div className="drv-tools">
+                                {photoButton(st.orders, st.branch.name, 'btn btn-xs')}
+                                {st.status === 'open' && (
+                                  <button type="button" className={`btn btn-xs drv-more ${drvMore ? 'on' : ''}`} onClick={() => setDrvMore(!drvMore)}>
+                                    {drvMore ? 'סגור ▲' : '📞 טלפונים, סוכן, מתעכב ▼'}
+                                  </button>
+                                )}
+                              </div>
+                              {st.status === 'open' && drvMore && <DriverContactRow branch={withAgent(st.branch)} />}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {runView === 'report' && (
                   <div className="card">
@@ -5431,6 +5871,43 @@ function MainApp() {
                 + סניף חדש
               </button>
             </div>
+
+            <details className="zone-agents" onToggle={(e) => { if (!(e.currentTarget as HTMLDetailsElement).open) setZoneAgentsDraft(null); }}>
+              <summary>👤 סוכן לכל אזור ({Object.values(zoneAgents).filter((a) => a.phone).length}/{ZONES.length})</summary>
+              <small style={{ display: 'block', margin: '4px 0 8px', color: 'var(--muted)' }}>
+                לנהג יופיע "חייג לסוכן" של האזור בכל סניף שאין לו סוכן משלו בכרטיס. סוכן שמולא בכרטיס הסניף גובר.
+              </small>
+              {ZONES.map((z) => {
+                const cur = (zoneAgentsDraft || zoneAgents)[z.id] || { name: '', phone: '' };
+                const setField = (f: 'name' | 'phone', val: string) =>
+                  setZoneAgentsDraft((prev) => {
+                    const base = prev || zoneAgents;
+                    return { ...base, [z.id]: { ...(base[z.id] || { name: '', phone: '' }), [f]: val } };
+                  });
+                return (
+                  <div key={z.id} className="grid-2" style={{ alignItems: 'end' }}>
+                    <label>
+                      {z.label}
+                      <input value={cur.name} onChange={(e) => setField('name', e.target.value)} placeholder="שם הסוכן" />
+                    </label>
+                    <label>
+                      טלפון
+                      <input dir="ltr" type="tel" value={cur.phone} onChange={(e) => setField('phone', e.target.value)} placeholder="050-0000000" />
+                    </label>
+                  </div>
+                );
+              })}
+              {zoneAgentsDraft && (
+                <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+                  <button type="button" className="btn btn-gold btn-sm" onClick={saveZoneAgents}>
+                    שמור סוכנים
+                  </button>
+                  <button type="button" className="btn btn-sm" onClick={() => setZoneAgentsDraft(null)}>
+                    ביטול
+                  </button>
+                </div>
+              )}
+            </details>
 
             <input
               value={search}
@@ -5665,6 +6142,27 @@ function MainApp() {
           </div>
         )}
 
+        {tab === 'gallery' && (
+          <PhotoGallery
+            log={photoLog}
+            branches={branches}
+            note={galleryMsg || (!syncCode ? 'בלי קוד סנכרון מוצגות רק התמונות שצולמו בטלפון הזה.' : '')}
+            load={(key) => photoLoad(syncCode, key)}
+            onOpen={(key, title) => setGalleryView({ key, title })}
+          />
+        )}
+        {galleryView && (
+          <PhotoViewer
+            code={syncCode}
+            photoKey={galleryView.key}
+            title={galleryView.title}
+            onClose={() => setGalleryView(null)}
+            onDelete={() => {
+              deletePhoto(galleryView.key, weeklyOrders.filter((o) => o.photo === galleryView.key).map((o) => o.id));
+              setGalleryView(null);
+            }}
+          />
+        )}
         {tab === 'backup' && (
           <div className="card sync-card">
             <h2>☁ סנכרון בין מכשירים</h2>

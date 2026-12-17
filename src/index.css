@@ -621,3 +621,44 @@ input[type='time'] { text-align: right; }
 .drv-tools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .drv-tools .btn { flex: 1 1 auto; min-height: 38px; font-size: 13px; color: var(--muted); }
 .drv-more.on { color: var(--accent2); border-color: rgba(74,134,255,.5); }
+
+/* ---------- driver work clock ---------- */
+.shift-bar { margin: 0 0 12px; padding: 12px; border-radius: var(--rc); border: 1px solid var(--line2); background: var(--s2); display: flex; flex-direction: column; gap: 8px; }
+.shift-bar small { color: var(--muted); font-size: 13px; }
+.shift-title { font-weight: 800; color: #fff; }
+.shift-name { min-height: 44px; }
+.shift-note { color: var(--warn) !important; }
+.shift-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
+.shift-row b { color: #fff; font-size: 17px; }
+.shift-run { border-color: rgba(52,211,153,.45); background: rgba(52,211,153,.08); }
+.shift-live { width: 10px; height: 10px; border-radius: 50%; background: var(--ok); align-self: center; animation: shift-pulse 1.6s ease-in-out infinite; }
+@keyframes shift-pulse { 50% { opacity: .3; } }
+.shift-end { min-height: 48px; font-weight: 700; }
+.shift-end-hot { background: rgba(52,211,153,.16); color: var(--ok); border-color: rgba(52,211,153,.5); }
+.shift-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.shift-confirm .btn { min-height: 44px; }
+.shift-ended { border-color: rgba(74,134,255,.35); }
+.shift-ended .btn { align-self: flex-start; }
+.shift-report { margin-top: 12px; }
+.shift-ranges { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 10px; }
+.shift-ranges button { min-height: 40px; background: var(--s1); border: 1px solid var(--line); border-radius: 12px; color: var(--muted); font-weight: 700; cursor: pointer; }
+.shift-ranges button.on { background: rgba(74,134,255,.18); border-color: var(--accent); color: var(--accent2); }
+.shift-totals { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.shift-totals div { padding: 10px; border-radius: var(--rc); background: var(--s2); display: flex; flex-direction: column; }
+.shift-totals b { font-size: 22px; color: #fff; }
+.shift-totals small { color: var(--muted); }
+.shift-days { display: flex; flex-direction: column; }
+.shift-day { display: grid; grid-template-columns: auto 1fr auto auto auto; align-items: center; gap: 4px 10px; padding: 10px 2px; border-top: 1px solid var(--line); }
+.shift-date { color: var(--muted); font-size: 13px; min-width: 52px; }
+.shift-who { display: flex; flex-direction: column; min-width: 0; }
+.shift-who small { color: var(--muted); font-size: 12px; }
+.shift-times { font-size: 14px; direction: ltr; }
+.shift-sum { font-size: 17px; color: #fff; min-width: 44px; text-align: left; }
+.shift-day.open .shift-sum { color: var(--ok); }
+.shift-day.forgot .shift-times { color: var(--warn); }
+.shift-warn, .shift-fixed, .shift-edit { grid-column: 1 / -1; }
+.shift-warn { color: var(--warn); font-size: 13px; }
+.shift-fixed { color: var(--muted); font-size: 12px; }
+.shift-edit { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.shift-edit label { display: flex; flex-direction: column; font-size: 13px; color: var(--muted); }
+.shift-edit input { min-height: 40px; }

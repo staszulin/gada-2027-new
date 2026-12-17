@@ -9,6 +9,7 @@ import { auditAddresses } from './addressAudit';
 import { fixHastokModiin, HASTOK_AZRIELI_ID, HASTOK_EINAV_ID } from './branchFixes';
 import { isShortMapsLink, parseGpsPoint } from './gpsInput';
 import { localPhone } from './driverLinks';
+import { agentForBranch, badZonePhones, cleanZoneAgents, zoneAgentsKey, zoneAgentsObject, type ZoneAgents } from './zoneAgents';
 import './index.css';
 
 export type DayCode = 'א' | 'ב' | 'ג' | 'ד' | 'ה';
@@ -410,6 +411,7 @@ const ZONES: { id: ZoneId; label: string }[] = [
   { id: 'south', label: 'דרום' },
   { id: 'far', label: 'דרום רחוק (עד ערד)' },
 ];
+const ZONE_IDS: string[] = ZONES.map((z) => z.id);
 
 const JER_WORDS = ['ירושלים', 'מעלה אדומים', 'מישור אדומים', 'מבשרת', 'גבעת זאב', 'אבו גוש', 'הר אדר', 'בית שמש', 'קריית יערים', 'קרית יערים', 'גבעון', 'שער בנימין', 'בית אל'];
 const SHARON_WORDS = ['אריאל', 'אלקנה', 'קרני שומרון', 'אורנית'];
@@ -475,6 +477,8 @@ const DAY_STOP_LIMIT = 10;
 const DAY_STOP_MAX = 11;
 
 const CONTRACTOR_DAYS_KEY = 'gada_contractor_days_v1';
+// the sales agent of each zone (name + phone); a branch with no agent on its card uses its zone's agent
+const ZONE_AGENTS_KEY = 'gada_zone_agents_v1';
 const TRUCK_LABELS: Record<TruckId, string> = { main: 'משאית ראשית', contractor: 'משאית קבלן' };
 function truckOf(o: Pick<WeeklyOrder, 'truck'>): TruckId {
   return o.truck === 'contractor' ? 'contractor' : 'main';
@@ -1405,6 +1409,14 @@ function MainApp() {
       return [];
     }
   });
+  const [zoneAgents, setZoneAgents] = useState<ZoneAgents>(() => {
+    try {
+      return cleanZoneAgents(JSON.parse(localStorage.getItem(ZONE_AGENTS_KEY) || '{}'), ZONE_IDS);
+    } catch {
+      return {};
+    }
+  });
+  const [zoneAgentsDraft, setZoneAgentsDraft] = useState<ZoneAgents | null>(null);
   const [selectedTruck, setSelectedTruck] = useState<TruckId>('main');
   const [quickTruck, setQuickTruck] = useState<TruckId>('main');
   const [quickMerch, setQuickMerch] = useState(false);
@@ -1530,6 +1542,8 @@ function MainApp() {
   const remoteO = useRef<Record<string, string>>({});
   // days that have the contractor's truck, as the cloud last had them (cd: { 'א': true, ... })
   const remoteCd = useRef<string>('');
+  // zone agents as the cloud last had them (za: { north: { name, phone }, ... })
+  const remoteZa = useRef<string>(zoneAgentsKey({}, ZONE_IDS));
   const syncReady = useRef<boolean>(false);
   const freshConnect = useRef<boolean>(false);
   const lastV = useRef<string | undefined>(undefined);
@@ -1537,8 +1551,8 @@ function MainApp() {
   const lastFullO = useRef<number>(0);
   const lastFullB = useRef<number>(0);
   const backupCheckedFor = useRef<string>('');
-  const stateRef = useRef({ branches, weeklyOrders, contractorDaysSet });
-  stateRef.current = { branches, weeklyOrders, contractorDaysSet };
+  const stateRef = useRef({ branches, weeklyOrders, contractorDaysSet, zoneAgents });
+  stateRef.current = { branches, weeklyOrders, contractorDaysSet, zoneAgents };
   const busy = useRef<boolean>(false);
 
   function snapshotMaps(bs: Branch[], os: WeeklyOrder[]) {
@@ -1664,7 +1678,13 @@ function MainApp() {
       patch['cd'] = cdObject(cd);
       ordersChanged = true;
     }
-    return { patch, b, o, cd, branchesChanged, ordersChanged };
+    let branchesOrZaChanged = branchesChanged;
+    const za = zoneAgentsKey(stateRef.current.zoneAgents, ZONE_IDS);
+    if (za !== remoteZa.current) {
+      patch['za'] = zoneAgentsObject(stateRef.current.zoneAgents, ZONE_IDS);
+      branchesOrZaChanged = true;
+    }
+    return { patch, b, o, cd, za, branchesChanged: branchesOrZaChanged, ordersChanged };
   }
 
   async function readMeta(code: string): Promise<{ v?: string; bv?: string; lastBackup?: string }> {
@@ -1675,7 +1695,7 @@ function MainApp() {
   }
 
   async function pushIfNeeded(code: string) {
-    const { patch, b, o, cd, branchesChanged, ordersChanged } = buildPatch();
+    const { patch, b, o, cd, za, branchesChanged, ordersChanged } = buildPatch();
     if (!branchesChanged && !ordersChanged) return;
     // if nobody else wrote since our last read, we can skip downloading our own change back
     let before: { v?: string; bv?: string } = {};
@@ -1696,6 +1716,7 @@ function MainApp() {
     remoteB.current = b;
     remoteO.current = o;
     remoteCd.current = cd;
+    remoteZa.current = za;
     if (before.v === lastV.current) lastV.current = v;
     if (branchesChanged && before.bv === lastBv.current) lastBv.current = v;
     saveSyncBase(code);
@@ -1724,10 +1745,11 @@ function MainApp() {
       markSyncOk();
       return;
     }
-    const [rawO, rawB, rawCd] = await Promise.all([
+    const [rawO, rawB, rawCd, rawZa] = await Promise.all([
       needO ? getJson(`${code}/o`) : null,
       needB ? getJson(`${code}/b`) : null,
       needO ? getJson(`${code}/cd`) : null,
+      needB ? getJson(`${code}/za`) : null,
     ]);
     // local edits still waiting to go up: push them first, read again next round
     const pending = buildPatch();
@@ -1761,6 +1783,12 @@ function MainApp() {
           setBranches(list);
         }
       }
+      const cloudZa = cleanZoneAgents(rawZa, ZONE_IDS);
+      const cloudZaKey = zoneAgentsKey(cloudZa, ZONE_IDS);
+      if (cloudZaKey !== remoteZa.current) {
+        remoteZa.current = cloudZaKey;
+        setZoneAgents(cloudZa);
+      }
       lastBv.current = meta.bv;
       lastFullB.current = now;
     }
@@ -1783,11 +1811,12 @@ function MainApp() {
   // first connection (and again after a failed start, e.g. the app opened with no signal)
   async function startSync(code: string, isCancelled: () => boolean) {
     // read the parts one by one, never the whole node: it also holds the pallet photos
-    const [mB, mO, mCd, mMeta] = await Promise.all([
+    const [mB, mO, mCd, mMeta, mZa] = await Promise.all([
       getJson(`${code}/b`),
       getJson(`${code}/o`),
       getJson(`${code}/cd`),
       getJson(`${code}/meta`),
+      getJson(`${code}/za`),
     ]);
     const data = mB || mO || mCd || mMeta ? { b: mB, o: mO, cd: mCd, meta: mMeta } : null;
     if (isCancelled()) return;
@@ -1804,6 +1833,7 @@ function MainApp() {
           b: Object.fromEntries(Object.entries(snap.b).map(([k, x]) => [k, JSON.parse(x)])),
           o: Object.fromEntries(Object.entries(snap.o).map(([k, x]) => [k, JSON.parse(x)])),
           cd: cdObject(cdKey(local.contractorDaysSet)),
+          za: zoneAgentsObject(local.zoneAgents, ZONE_IDS),
           meta: { v, bv: v },
         }),
       });
@@ -1811,6 +1841,7 @@ function MainApp() {
       remoteB.current = snap.b;
       remoteO.current = snap.o;
       remoteCd.current = cdKey(local.contractorDaysSet);
+      remoteZa.current = zoneAgentsKey(local.zoneAgents, ZONE_IDS);
       lastV.current = v;
       lastBv.current = v;
       setSyncMsg('הקוד חדש: העליתי את הנתונים מהמכשיר הזה לענן.');
@@ -1892,6 +1923,14 @@ function MainApp() {
         setContractorDaysSet(cdList(cloudCd));
       } else {
         remoteCd.current = '';
+      }
+      // same for the zone agents: the cloud decides, unless a phone joining for the first time finds none there
+      const cloudZa = cleanZoneAgents(mZa, ZONE_IDS);
+      if (Object.keys(cloudZa).length > 0 || !freshConnect.current) {
+        remoteZa.current = zoneAgentsKey(cloudZa, ZONE_IDS);
+        setZoneAgents(cloudZa);
+      } else {
+        remoteZa.current = zoneAgentsKey({}, ZONE_IDS);
       }
       await removeJunk(code, rb.junk, ro.junk);
       const kept: string[] = [];
@@ -2072,7 +2111,7 @@ function MainApp() {
     }, 900);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [branches, weeklyOrders, contractorDaysSet, syncCode]);
+  }, [branches, weeklyOrders, contractorDaysSet, zoneAgents, syncCode]);
 
   function connectSync(code: string) {
     const c = code.trim().toLowerCase();
@@ -2100,6 +2139,7 @@ function MainApp() {
     remoteB.current = {};
     remoteO.current = {};
     remoteCd.current = '';
+    remoteZa.current = zoneAgentsKey({}, ZONE_IDS);
     lastV.current = undefined;
     lastBv.current = undefined;
     setCloudBackups(null);
@@ -2267,6 +2307,31 @@ function MainApp() {
       /* storage full or blocked: the contractor truck still shows on days that have its orders */
     }
   }, [contractorDaysSet]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(ZONE_AGENTS_KEY, JSON.stringify(zoneAgents));
+    } catch {
+      /* storage full or blocked */
+    }
+  }, [zoneAgents]);
+
+  // the agent the driver calls: the branch card's own agent, or else the agent of the branch's zone
+  function withAgent(b: Branch): Branch {
+    return { ...b, ...agentForBranch(b, zoneAgents[zoneOfBranch(b)]) };
+  }
+
+  function saveZoneAgents() {
+    if (!zoneAgentsDraft) return;
+    const bad = badZonePhones(zoneAgentsDraft);
+    if (bad.length > 0) {
+      const names = bad.map((z) => ZONES.find((x) => x.id === z)?.label || z).join(', ');
+      window.alert(`הטלפון של הסוכן לא נראה כמו מספר ישראלי (${names}). אפשר לכתוב למשל 050-1234567.`);
+      return;
+    }
+    setZoneAgents(cleanZoneAgents(zoneAgentsDraft, ZONE_IDS));
+    setZoneAgentsDraft(null);
+  }
 
   useEffect(() => {
     if (selectedTruck === 'contractor' && !contractorOn(selectedDay)) setSelectedTruck('main');
@@ -3870,11 +3935,11 @@ function MainApp() {
                   <input
                     value={editingBranch.agentName || ''}
                     onChange={(e) => setEditingBranch({ ...editingBranch, agentName: e.target.value })}
-                    placeholder="שם הסוכן"
+                    placeholder={zoneAgents[zoneOfBranch(editingBranch)]?.name ? `סוכן האזור: ${zoneAgents[zoneOfBranch(editingBranch)]?.name}` : 'שם הסוכן'}
                   />
                 </label>
                 <label>
-                  טלפון הסוכן – לנהג יופיע כפתור חייג לסוכן
+                  טלפון הסוכן – רק אם שונה מסוכן האזור
                   <input
                     dir="ltr"
                     type="tel"
@@ -5268,7 +5333,7 @@ function MainApp() {
                             Waze
                           </a>
                         </div>
-                        {st.status === 'open' && <DriverContactRow branch={st.branch} />}
+                        {st.status === 'open' && <DriverContactRow branch={withAgent(st.branch)} />}
                         {st.status === 'open' && failPickId !== st.branch.id && (
                           <div className="drv-actions">
                             <button type="button" className="btn drv-ok" onClick={() => setStopStatus(st.branch.id, 'done')}>
@@ -5360,6 +5425,43 @@ function MainApp() {
                 + סניף חדש
               </button>
             </div>
+
+            <details className="zone-agents" onToggle={(e) => { if (!(e.currentTarget as HTMLDetailsElement).open) setZoneAgentsDraft(null); }}>
+              <summary>👤 סוכן לכל אזור ({Object.values(zoneAgents).filter((a) => a.phone).length}/{ZONES.length})</summary>
+              <small style={{ display: 'block', margin: '4px 0 8px', color: 'var(--muted)' }}>
+                לנהג יופיע "חייג לסוכן" של האזור בכל סניף שאין לו סוכן משלו בכרטיס. סוכן שמולא בכרטיס הסניף גובר.
+              </small>
+              {ZONES.map((z) => {
+                const cur = (zoneAgentsDraft || zoneAgents)[z.id] || { name: '', phone: '' };
+                const setField = (f: 'name' | 'phone', val: string) =>
+                  setZoneAgentsDraft((prev) => {
+                    const base = prev || zoneAgents;
+                    return { ...base, [z.id]: { ...(base[z.id] || { name: '', phone: '' }), [f]: val } };
+                  });
+                return (
+                  <div key={z.id} className="grid-2" style={{ alignItems: 'end' }}>
+                    <label>
+                      {z.label}
+                      <input value={cur.name} onChange={(e) => setField('name', e.target.value)} placeholder="שם הסוכן" />
+                    </label>
+                    <label>
+                      טלפון
+                      <input dir="ltr" type="tel" value={cur.phone} onChange={(e) => setField('phone', e.target.value)} placeholder="050-0000000" />
+                    </label>
+                  </div>
+                );
+              })}
+              {zoneAgentsDraft && (
+                <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+                  <button type="button" className="btn btn-gold btn-sm" onClick={saveZoneAgents}>
+                    שמור סוכנים
+                  </button>
+                  <button type="button" className="btn btn-sm" onClick={() => setZoneAgentsDraft(null)}>
+                    ביטול
+                  </button>
+                </div>
+              )}
+            </details>
 
             <input
               value={search}

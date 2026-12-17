@@ -567,3 +567,5 @@ input[type='time'] { text-align: right; }
 .drv-late-mins .pill { min-height: 40px; }
 .drv-late-text { font-size: 14px; line-height: 1.5; }
 .drv-nophone { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
+.zone-agents { margin: 8px 0 10px; padding: 8px 10px; border: 1px solid var(--line2); border-radius: 10px; }
+.zone-agents summary { cursor: pointer; font-weight: 600; }

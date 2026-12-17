@@ -46,6 +46,8 @@ export type Branch = {
   supplierGps?: string;
   agentName?: string;
   agentPhone?: string;
+  /** names this branch goes by on delivery notes, saved from a photographed note */
+  aliases?: string[];
 };
 
 export type TruckId = 'main' | 'contractor';
@@ -280,6 +282,9 @@ function normalizeBranch(raw: Record<string, unknown>, idx: number): Branch {
     stopPosition: raw.stopPosition === 'first' || raw.stopPosition === 'last' ? raw.stopPosition : 'auto',
     stopMinutes: Number(raw.stopMinutes) > 0 ? Number(raw.stopMinutes) : 15,
     arriveFrom: /^\d{1,2}:\d{2}$/.test(String(raw.arriveFrom || '')) ? String(raw.arriveFrom) : '',
+    ...(Array.isArray(raw.aliases) && raw.aliases.length
+      ? { aliases: raw.aliases.map((a) => String(a || '').trim()).filter(Boolean).slice(0, 10) }
+      : {}),
   };
 }
 
@@ -1371,6 +1376,19 @@ function PhotoViewer(props: {
 
 function MainApp() {
   const [branches, setBranches] = useState<Branch[]>(() => loadInitialBranches());
+  // built-in nicknames plus the ones saved from photographed delivery notes
+  const allAliases = useMemo(() => {
+    const out: Record<string, string[]> = { ...BRANCH_ALIASES };
+    branches.forEach((b) => {
+      if (b.aliases?.length) out[b.id] = [...(out[b.id] || []), ...b.aliases];
+    });
+    return out;
+  }, [branches]);
+  function learnAlias(id: string, name: string) {
+    setBranches((prev) =>
+      prev.map((b) => (b.id === id && !(b.aliases || []).includes(name) ? { ...b, aliases: [...(b.aliases || []), name].slice(-10) } : b))
+    );
+  }
   // one-time fix of saved data: runs again after the cloud list loads, and does nothing once fixed or edited by hand
   useEffect(() => {
     const fixed = fixHastokModiin(branches, HASTOK_MODIIN_DEFAULTS);
@@ -2268,13 +2286,13 @@ function MainApp() {
     if (chainToks.length === 0 && cityToks.length === 0) return [];
     return branches
       .filter((b) => {
-        const aka = (BRANCH_ALIASES[b.id] || []).join(' ');
+        const aka = (allAliases[b.id] || []).join(' ');
         const chainHay = `${b.chain} ${b.name} ${aka}`;
         const cityHay = `${b.city} ${b.address || ''} ${b.name} ${aka}`;
         return chainToks.every((t) => chainHay.includes(t)) && cityToks.every((t) => cityHay.includes(t));
       })
       .sort((a, b) => a.city.localeCompare(b.city, 'he') || a.name.localeCompare(b.name, 'he'));
-  }, [orderBranchInput, orderCityInput, branches]);
+  }, [orderBranchInput, orderCityInput, branches, allAliases]);
 
   const openOrderDayByBranch = useMemo(() => {
     const m: Record<string, DayCode> = {};
@@ -4141,8 +4159,9 @@ function MainApp() {
               <NoteScan
                 mode="order"
                 branches={branches}
-                aliases={BRANCH_ALIASES}
+                aliases={allAliases}
                 onPick={(b) => addOrderFor(b)}
+                onLearn={(b, name) => learnAlias(b.id, name)}
                 hint={(b) => (openOrderDayByBranch[b.id] ? `כבר בלוח ביום ${DAY_SHORT_LABELS[openOrderDayByBranch[b.id]]}` : DAY_SHORT_LABELS[slotDayFor(b)])}
               />
               <div className="qa-truck">
@@ -4182,7 +4201,7 @@ function MainApp() {
                     <button key={b.id} type="button" className="qa-item" onClick={() => addOrderFor(b)}>
                       <b>{b.name}</b>
                       <span>
-                        {BRANCH_ALIASES[b.id] ? `"${BRANCH_ALIASES[b.id][0]}" • ` : ''}
+                        {allAliases[b.id] ? `"${allAliases[b.id][0]}" • ` : ''}
                         {b.city}
                         {b.address ? ` • ${b.address}` : ''}
                         {openOrderDayByBranch[b.id] ? ` • כבר בלוח ביום ${DAY_SHORT_LABELS[openOrderDayByBranch[b.id]]}` : ''}
@@ -5297,7 +5316,8 @@ function MainApp() {
                     <NoteScan
                       mode="load"
                       branches={branches}
-                      aliases={BRANCH_ALIASES}
+                      aliases={allAliases}
+                      onLearn={(b, name) => learnAlias(b.id, name)}
                       lineIds={new Set(runStops.map((st) => st.branch.id))}
                       onPick={(b) => toggleLoaded(b.id, true)}
                       onUndo={(b) => toggleLoaded(b.id, false)}

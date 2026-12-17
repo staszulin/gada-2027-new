@@ -125,3 +125,31 @@ export async function readNotePhoto(file: Blob): Promise<string> {
   const res = await worker.recognize(img);
   return res.data.text || '';
 }
+
+/**
+ * The customer's name as the note writes it, from the "לכבוד" block: for example "מקס פולג" from
+ * "מקס פולג 2018 בע"מ ניר אטיאס". Cut at the first number or "בע"מ"; empty when nothing clear is found.
+ */
+export function noteCustomerName(text: string): string {
+  const lines = text.split(/\r?\n/);
+  const at = lines.findIndex((l) => l.includes('לכבוד'));
+  if (at < 0) return '';
+  const candidates = [lines[at].replace(/^.*?לכבוד\s*:?/, ''), lines[at + 1] || '', lines[at + 2] || ''];
+  for (const raw of candidates) {
+    const cut = raw
+      .replace(/סוכן.*$/, '')
+      .split(/\d|בע["'״׳]?מ/)[0]
+      .replace(/[^\u05D0-\u05EA\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const words = cut.split(' ').filter((w) => w.length >= 2);
+    if (words.length && cut.length >= 3) return words.slice(0, 4).join(' ');
+  }
+  return '';
+}
+
+/** True when the branch's name or one of its nicknames already holds this name, so there is nothing to save. */
+export function nameKnown(name: string, branchName: string, aliases: string[] = []): boolean {
+  const f = flatHe(name);
+  return !f || [branchName, ...aliases].some((a) => { const k = flatHe(a); return k.includes(f) || (k.length >= 3 && f.includes(k)); });
+}

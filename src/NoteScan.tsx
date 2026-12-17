@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { findBranchesInText, readNotePhoto, type ScanBranch, type ScanMatch } from './noteScan';
+import { findBranchesInText, nameKnown, noteCustomerName, readNotePhoto, type ScanBranch, type ScanMatch } from './noteScan';
 
 type Props<B extends ScanBranch> = {
   branches: B[];
@@ -12,9 +12,11 @@ type Props<B extends ScanBranch> = {
   /** load mode: the branches on the line being loaded */
   lineIds?: Set<string>;
   hint?: (b: B) => string;
+  /** saves the name written on the note as a nickname of the branch, so the next note is found by it */
+  onLearn?: (b: B, name: string) => void;
 };
 
-export default function NoteScan<B extends ScanBranch>({ branches, aliases, mode, onPick, onUndo, lineIds, hint }: Props<B>) {
+export default function NoteScan<B extends ScanBranch>({ branches, aliases, mode, onPick, onUndo, lineIds, hint, onLearn }: Props<B>) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [matches, setMatches] = useState<ScanMatch<B>[]>([]);
@@ -22,6 +24,13 @@ export default function NoteScan<B extends ScanBranch>({ branches, aliases, mode
   const [text, setText] = useState('');
   const [showText, setShowText] = useState(false);
   const [autoPicked, setAutoPicked] = useState<B | null>(null);
+  // the name on the note, offered as a nickname of the branch that was picked
+  const [learn, setLearn] = useState<{ branch: B; name: string; saved: boolean } | null>(null);
+
+  function offerLearn(b: B, read: string) {
+    const name = noteCustomerName(read);
+    setLearn(onLearn && name && !nameKnown(name, b.name, aliases?.[b.id]) ? { branch: b, name, saved: false } : null);
+  }
 
   function reset() {
     setMatches([]);
@@ -29,6 +38,7 @@ export default function NoteScan<B extends ScanBranch>({ branches, aliases, mode
     setText('');
     setShowText(false);
     setAutoPicked(null);
+    setLearn(null);
   }
 
   async function onFile(file: File | undefined) {
@@ -49,6 +59,7 @@ export default function NoteScan<B extends ScanBranch>({ branches, aliases, mode
       if (sure) {
         onPick(onLine[0].branch);
         setAutoPicked(onLine[0].branch);
+        offerLearn(onLine[0].branch, read);
         setMsg(`✅ ${onLine[0].branch.name} סומן כנטען`);
         setMatches(onLine.slice(1));
         return;
@@ -98,6 +109,7 @@ export default function NoteScan<B extends ScanBranch>({ branches, aliases, mode
                 if (autoPicked && onUndo) onUndo(autoPicked);
                 setAutoPicked(null);
                 onPick(m.branch);
+                offerLearn(m.branch, text);
                 setMatches([]);
                 setMsg(mode === 'load' ? `✅ ${m.branch.name} סומן כנטען` : '');
               }}
@@ -111,6 +123,19 @@ export default function NoteScan<B extends ScanBranch>({ branches, aliases, mode
             </button>
           ))}
         </div>
+      )}
+      {learn && (
+        <button
+          type="button"
+          className="btn btn-xs"
+          disabled={learn.saved}
+          onClick={() => {
+            onLearn?.(learn.branch, learn.name);
+            setLearn({ ...learn, saved: true });
+          }}
+        >
+          {learn.saved ? `✅ "${learn.name}" נשמר ככינוי של ${learn.branch.name}` : `💾 לשמור "${learn.name}" ככינוי של ${learn.branch.name}`}
+        </button>
       )}
       {text && (
         <button type="button" className="btn btn-xs" onClick={() => setShowText(!showText)}>

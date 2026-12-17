@@ -14,7 +14,7 @@ import { localPhone } from './driverLinks';
 import { agentForBranch, badZonePhones, cleanZoneAgents, zoneAgentsKey, zoneAgentsObject, type ZoneAgents } from './zoneAgents';
 import { cleanPhotoLog, dayOfKey, expiredKeys, PHOTO_KEEP_DAYS, type PhotoEntry, type PhotoLog } from './photoLog';
 import PhotoGallery from './PhotoGallery';
-import { MERCHANDISERS, cleanMerchName, defaultMerchFor, merchBoard, merchOfOrder } from './merchandisers';
+import { MERCHANDISERS, cleanMerchName, merchBoard, merchOfOrder, nextMerchChoice, type MerchName } from './merchandisers';
 import './index.css';
 
 export type DayCode = 'א' | 'ב' | 'ג' | 'ד' | 'ה';
@@ -37,6 +37,7 @@ export type Branch = {
   earlyDropoff: boolean;
   requiresEuroPallet: boolean;
   needsMerchandiser: boolean;
+  merchBy?: string;
   hasReturns: boolean;
   returnsNote: string;
   activeToday: boolean;
@@ -281,6 +282,7 @@ function normalizeBranch(raw: Record<string, unknown>, idx: number): Branch {
     earlyDropoff: Boolean(raw.earlyDropoff),
     requiresEuroPallet: Boolean(raw.requiresEuroPallet),
     needsMerchandiser: Boolean(raw.needsMerchandiser),
+    merchBy: cleanMerchName(raw.merchBy),
     hasReturns: Boolean(raw.hasReturns),
     returnsNote: String(raw.returnsNote || ''),
     activeToday: Boolean(raw.activeToday),
@@ -1520,7 +1522,7 @@ function MainApp() {
   });
   const [selectedTruck, setSelectedTruck] = useState<TruckId>('main');
   const [quickTruck, setQuickTruck] = useState<TruckId>('main');
-  const [quickMerch, setQuickMerch] = useState(false);
+  const [quickMerch, setQuickMerch] = useState<MerchName | null>(null);
   const [quickEarly, setQuickEarly] = useState(false);
   // orders on the board; Jerusalem orders waiting for their special run are kept apart
   // orders that go on a truck; Jerusalem orders waiting for their run and Cheetah shipments are kept apart
@@ -2678,7 +2680,8 @@ function MainApp() {
       orderNote: '',
       delivered: false,
       truck: truckField(assignedTruck),
-      merch: quickMerch || undefined,
+      merch: quickMerch ? true : undefined,
+      merchBy: quickMerch || undefined,
       early: quickEarly || undefined,
       jerHold: holdJer || undefined,
     };
@@ -2692,7 +2695,7 @@ function MainApp() {
       );
       setOrderCityInput('');
       setOrderPalletsInput(1);
-      setQuickMerch(false);
+      setQuickMerch(null);
       setQuickEarly(false);
       return;
     }
@@ -2714,14 +2717,14 @@ function MainApp() {
         ? ` ⚠️ ${stopsAfter} עצירות במשאית הזו`
         : ` (${stopsAfter} עצירות במשאית הזו)`;
     setLastAssignedMsg(
-      `✅ ${targetBranch.name} נכנס ליום ${DAY_SHORT_LABELS[assignedDay]}${truckNote} • ${orderPalletsInput} משטחים${quickMerch ? ' • 👷 סדרן' : ''}${quickEarly ? ' • 🌅 מוקדם' : ''}${loadNote}${palletWarning}`
+      `✅ ${targetBranch.name} נכנס ליום ${DAY_SHORT_LABELS[assignedDay]}${truckNote} • ${orderPalletsInput} משטחים${quickMerch ? ` • 👷 ${quickMerch}` : ''}${quickEarly ? ' • 🌅 מוקדם' : ''}${loadNote}${palletWarning}`
     );
     handleDayChange(assignedDay);
 
     // keep the chain so the next branch of the same chain is one tap away
     setOrderCityInput('');
     setOrderPalletsInput(1);
-    setQuickMerch(false);
+    setQuickMerch(null);
     setQuickEarly(false);
   }
 
@@ -3430,12 +3433,13 @@ function MainApp() {
 
   // order marks for the selected day and truck, by branch (any order of the branch counts)
   const orderMarksByBranch = useMemo(() => {
-    const m = new Map<string, { merch?: boolean; early?: boolean }>();
+    const m = new Map<string, { merch?: boolean; early?: boolean; merchBy?: string }>();
     dayOrders
       .filter((o) => o.day === selectedDay && truckOf(o) === selectedTruck)
       .forEach((o) => {
         const cur = m.get(o.branchId) || {};
         if (o.merch !== undefined) cur.merch = (cur.merch ?? false) || o.merch;
+        if (o.merch !== false && o.merchBy) cur.merchBy = o.merchBy;
         if (o.early !== undefined) cur.early = (cur.early ?? false) || o.early;
         m.set(o.branchId, cur);
       });
@@ -3469,6 +3473,7 @@ function MainApp() {
         if (st.returns) out.hasReturns = true;
       }
       if (mk?.merch !== undefined) out.needsMerchandiser = mk.merch;
+      if (mk?.merchBy) out.merchBy = mk.merchBy;
       if (mk?.early !== undefined) out.earlyDropoff = mk.early;
       return out;
     });
@@ -3722,7 +3727,7 @@ function MainApp() {
     ];
     merchStops.forEach((st, i) => {
       const nextDay = st.dayOffset > 0 ? ' (למחרת)' : '';
-      lines.push(`${i + 1}. *${st.branch.name}* – הגעה משוערת ${st.eta}${nextDay}`);
+      lines.push(`${i + 1}. *${st.branch.name}* – הגעה משוערת ${st.eta}${nextDay} • 👷 ${merchOfOrder({}, zoneOfBranch(st.branch), st.branch.merchBy)}`);
       const a = st.branch.address?.trim() || '';
       const where = !a ? st.branch.city : a.includes(st.branch.city) ? a : `${a}, ${st.branch.city}`;
       lines.push(`   📍 ${where} • ${st.branch.pallets || 0} משטחים`);
@@ -3761,7 +3766,7 @@ function MainApp() {
       const badges: string[] = [];
       if (b.requiresEuroPallet) badges.push('🚨 *חובה משטח יורו!*');
       if (b.earlyDropoff) badges.push('🟢 השארה בלי חתימה');
-      if (b.needsMerchandiser) badges.push('👷 צריך סדרן');
+      if (b.needsMerchandiser) badges.push(`👷 סדרן: ${merchOfOrder({}, zoneOfBranch(b), b.merchBy)}`);
       if (b.hasReturns) {
         badges.push(`🔄 החזרות לקחת${b.returnsNote ? `: ${b.returnsNote}` : ''}`);
       }
@@ -4007,9 +4012,6 @@ function MainApp() {
 
                 {!o.cheetah && (
                   <div className="os-chips os-gap">
-                    <button type="button" className={`chip ${isMerch ? 'on' : ''}`} aria-pressed={isMerch} onClick={() => setOrderFlag(o.id, 'merch', !isMerch)}>
-                      👷 סדרן
-                    </button>
                     <button type="button" className={`chip ${isEarly ? 'on' : ''}`} aria-pressed={isEarly} onClick={() => setOrderFlag(o.id, 'early', !isEarly)}>
                       🌅 מוקדם
                     </button>
@@ -4018,20 +4020,22 @@ function MainApp() {
                     </button>
                   </div>
                 )}
-                {!o.cheetah && isMerch && (() => {
-                  const zone = zoneOfOrder(o);
-                  const who = merchOfOrder(o, zone);
+                {!o.cheetah && (() => {
+                  const who = isMerch ? merchOfOrder(o, zoneOfOrder(o), b?.merchBy) : null;
                   return (
                     <>
-                      <div className="os-label">איזה סדרן</div>
+                      <div className="os-label">סדרן</div>
                       <div className="os-chips">
+                        <button type="button" className={`chip ${who === null ? 'on' : ''}`} aria-pressed={who === null} onClick={() => patchOrder(o.id, { merch: false })}>
+                          ללא סדרן
+                        </button>
                         {MERCHANDISERS.map((m) => (
                           <button
                             key={m}
                             type="button"
                             className={`chip ${who === m ? 'on' : ''}`}
                             aria-pressed={who === m}
-                            onClick={() => patchOrder(o.id, { merchBy: m === defaultMerchFor(zone) ? undefined : m })}
+                            onClick={() => patchOrder(o.id, { merch: true, merchBy: m })}
                           >
                             👷 {m}
                           </button>
@@ -4263,16 +4267,16 @@ function MainApp() {
                 <label>
                   האם הסניף צריך סדרן?
                   <select
-                    value={editingBranch.needsMerchandiser ? 'yes' : 'no'}
-                    onChange={(e) =>
-                      setEditingBranch({
-                        ...editingBranch,
-                        needsMerchandiser: e.target.value === 'yes',
-                      })
-                    }
+                    value={editingBranch.needsMerchandiser ? merchOfOrder({}, zoneOfBranch(editingBranch), editingBranch.merchBy) : 'no'}
+                    onChange={(e) => {
+                      const m = cleanMerchName(e.target.value);
+                      setEditingBranch({ ...editingBranch, needsMerchandiser: !!m, merchBy: m || editingBranch.merchBy });
+                    }}
                   >
                     <option value="no">לא — ללא סדרן</option>
-                    <option value="yes">כן — צריך סדרן בסניף</option>
+                    {MERCHANDISERS.map((m) => (
+                      <option key={m} value={m}>כן — {m}</option>
+                    ))}
                   </select>
                 </label>
               </div>
@@ -4450,9 +4454,11 @@ function MainApp() {
                 <button type="button" className={`chip ${quickTruck === 'van' ? 'on' : ''}`} onClick={() => setQuickTruck('van')}>
                   🚐 מסחרי
                 </button>
-                <button type="button" className={`chip ${quickMerch ? 'on' : ''}`} aria-pressed={quickMerch} onClick={() => setQuickMerch(!quickMerch)}>
-                  👷 סדרן
-                </button>
+                {MERCHANDISERS.map((m) => (
+                  <button key={m} type="button" className={`chip ${quickMerch === m ? 'on' : ''}`} aria-pressed={quickMerch === m} onClick={() => setQuickMerch(quickMerch === m ? null : m)}>
+                    👷 {m}
+                  </button>
+                ))}
                 <button type="button" className={`chip ${quickEarly ? 'on' : ''}`} aria-pressed={quickEarly} onClick={() => setQuickEarly(!quickEarly)}>
                   🌅 מוקדם
                 </button>
@@ -4813,9 +4819,12 @@ function MainApp() {
                                         type="button"
                                         className={`tag tag-btn ${isMerch ? 'tag-merch' : 'tag-neutral'}`}
                                         aria-pressed={isMerch}
-                                        onClick={() => setOrderFlag(ord.id, 'merch', !isMerch)}
+                                        onClick={() => {
+                                          const next = nextMerchChoice(isMerch ? merchOfOrder(ord, zoneOfOrder(ord), branchInfo?.merchBy) : null);
+                                          patchOrder(ord.id, next ? { merch: true, merchBy: next } : { merch: false });
+                                        }}
                                       >
-                                        {isMerch ? `👷 סדרן: ${merchOfOrder(ord, zoneOfOrder(ord))}` : 'סדרן: לא'}
+                                        {isMerch ? `👷 סדרן: ${merchOfOrder(ord, zoneOfOrder(ord), branchInfo?.merchBy)}` : 'סדרן: לא'}
                                       </button>
                                       <button
                                         type="button"
@@ -5298,7 +5307,7 @@ function MainApp() {
                               {b.arriveFrom && <span>🕐 מ-{b.arriveFrom}</span>}
                               {b.requiresEuroPallet && <span>🚨 יורו</span>}
                               {b.earlyDropoff && <span>🟢 השארה</span>}
-                              {b.needsMerchandiser && <span>👷 סדרן</span>}
+                              {b.needsMerchandiser && <span>👷 {merchOfOrder({}, zoneOfBranch(b), b.merchBy)}</span>}
                               {b.hasReturns && <span>🔄 החזרות</span>}
                               {b.pallets > 0 && <span>📦 {b.pallets}</span>}
                               {arrivesBeforeOpen && <span className="tl-warn">⏳ מגיע {arrive}, ממתין {waitMins} דק׳</span>}
@@ -6083,7 +6092,7 @@ function MainApp() {
 
                   <div className="tag-row" style={{ marginTop: 4 }}>
                     <span className={`tag ${b.needsMerchandiser ? 'tag-merch' : 'tag-neutral'}`}>
-                      {b.needsMerchandiser ? '👷 סדרן: כן' : 'סדרן: לא'}
+                      {b.needsMerchandiser ? `👷 סדרן: ${merchOfOrder({}, zoneOfBranch(b), b.merchBy)}` : 'סדרן: לא'}
                     </span>
                     {b.earlyDropoff && <span className="tag tag-early">🟢 בלי חתימה</span>}
                     {b.hasReturns && <span className="tag tag-returns">🔄 יש החזרות</span>}
@@ -6111,9 +6120,12 @@ function MainApp() {
                     <button
                       type="button"
                       className={`btn btn-sm ${b.needsMerchandiser ? 'btn-merch' : ''}`}
-                      onClick={() => toggleBranchFlag(b.id, 'needsMerchandiser')}
+                      onClick={() => {
+                        const next = nextMerchChoice(b.needsMerchandiser ? merchOfOrder({}, zoneOfBranch(b), b.merchBy) : null);
+                        patchBranch(b.id, next ? { needsMerchandiser: true, merchBy: next } : { needsMerchandiser: false });
+                      }}
                     >
-                      {b.needsMerchandiser ? '👷 סדרן: כן' : 'סדרן: לא'}
+                      {b.needsMerchandiser ? `👷 סדרן: ${merchOfOrder({}, zoneOfBranch(b), b.merchBy)}` : 'סדרן: לא'}
                     </button>
                     <button
                       type="button"
@@ -6442,7 +6454,7 @@ function WeekTable(props: {
         pallets: o.pallets,
         done: o.delivered || o.status === 'done',
         contractor: truckOf(o) !== 'main',
-        merch: merchOfOrder(o, zoneOf(o)),
+        merch: merchOfOrder(o, zoneOf(o), branchById.get(o.branchId)?.merchBy),
       })),
     DAYS_LIST
   );
@@ -6478,7 +6490,7 @@ function WeekTable(props: {
             {o.hasReturns && <i title="החזרות">🔄</i>}
             {o.photo && <i title="יש תמונת משטח">📸</i>}
           </span>
-          <span className="tt-board-notes">{[b?.note, o.orderNote, b?.requiresEuroPallet && !cheetah ? "יורו בלבד" : "", isMerch && !cheetah ? `סדרן: ${merchOfOrder(o, zoneOf(o))}` : "", o.returnsNote].filter(Boolean).filter((v, i, all) => all.indexOf(v) === i).join(" · ")}</span>
+          <span className="tt-board-notes">{[b?.note, o.orderNote, b?.requiresEuroPallet && !cheetah ? "יורו בלבד" : "", isMerch && !cheetah ? `סדרן: ${merchOfOrder(o, zoneOf(o), b?.merchBy)}` : "", o.returnsNote].filter(Boolean).filter((v, i, all) => all.indexOf(v) === i).join(" · ")}</span>
         </button>
       </td>
     );
@@ -6510,7 +6522,7 @@ function WeekTable(props: {
               ))}
             </section>
           ))}
-          <p className="mb-hint">רק הזמנות שמסומן בהן 👷 סדרן. צפון הולך לאליה, מרכז ודרום לנתי; אפשר להחליף בכרטיס ההזמנה.</p>
+          <p className="mb-hint">רק הזמנות שבחרת בהן סדרן. בלי בחירה: צפון אליה, מרכז ודרום נתי; מחליפים בכרטיס ההזמנה או הסניף.</p>
         </div>
       )}
       <div className={`tt-board-scroll ${mobileDay !== "all" ? "tt-single-day" : ""}`} hidden={mobileDay === "merch"}><table className="tt tt-board" dir="rtl">

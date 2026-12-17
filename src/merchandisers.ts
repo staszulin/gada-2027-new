@@ -16,9 +16,16 @@ export function cleanMerchName(v: unknown): MerchName | undefined {
   return (MERCHANDISERS as readonly string[]).includes(s) ? (s as MerchName) : undefined;
 }
 
-/** The merchandiser of an order that needs one: the name picked on the order, else the zone's default. */
-export function merchOfOrder(o: { merchBy?: string }, zone: string): MerchName {
-  return cleanMerchName(o.merchBy) || defaultMerchFor(zone);
+/** The merchandiser of an order that needs one: the name picked on the order, else the branch's, else the zone's default. */
+export function merchOfOrder(o: { merchBy?: string }, zone: string, branchMerch?: string): MerchName {
+  return cleanMerchName(o.merchBy) || cleanMerchName(branchMerch) || defaultMerchFor(zone);
+}
+
+/** The next choice when the one button is tapped: none -> אליה -> נתי -> none. */
+export function nextMerchChoice(cur: MerchName | null): MerchName | null {
+  if (cur === null) return MERCHANDISERS[0];
+  const i = MERCHANDISERS.indexOf(cur);
+  return i + 1 < MERCHANDISERS.length ? MERCHANDISERS[i + 1] : null;
 }
 
 export type MerchStop = {

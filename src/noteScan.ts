@@ -18,17 +18,28 @@ export function flatHe(s: string): string {
     .toLowerCase();
 }
 
-// short forms that appear on notes instead of the full chain name
+// short forms that appear on notes instead of the full chain name, Hebrew or English ("BOOM קרית גת")
 const CHAIN_KEYS: Record<string, string[]> = {
   'מקס סטוק': ['מקס סטוק', 'מקססטוק', 'max stock'],
-  'זול סטוק': ['זול סטוק'],
-  'הסטוק': ['הסטוק'],
-  'ביג סטוק': ['ביג סטוק'],
-  'רמי לוי': ['רמי לוי'],
-  'דן דיל': ['דן דיל'],
-  'גמה דיל': ['גמה דיל'],
-  'סיטי מרקט': ['סיטי מרקט'],
-  'בום': ['בום'],
+  'זול סטוק': ['זול סטוק', 'zol stock'],
+  'הסטוק': ['הסטוק', 'hastock'],
+  'ביג סטוק': ['ביג סטוק', 'big stock'],
+  'רמי לוי': ['רמי לוי', 'rami levy'],
+  'רמי לוי סטוק': ['רמי לוי', 'rami levy'],
+  'דן דיל': ['דן דיל', 'dan deal'],
+  'גמה דיל': ['גמה דיל', 'gama deal', 'gamma deal'],
+  'סיטי מרקט': ['סיטי מרקט', 'city market'],
+  'בום': ['בום', 'boom'],
+  'ויקטורי': ['ויקטורי', 'victory'],
+  'גוד פארם': ['גוד פארם', 'good pharm'],
+  'קינג סטור': ['קינג סטור', 'king store'],
+};
+
+// a chain's short form that notes write right before the city ("מקס נתיבות", "זול עפולה"); too short to count alone
+const CHAIN_SHORT: Record<string, string[]> = {
+  'מקס סטוק': ['מקס'],
+  'זול סטוק': ['זול'],
+  'ביג סטוק': ['ביג'],
 };
 
 function chainKeys(chain: string): string[] {
@@ -58,10 +69,12 @@ export function findBranchesInText<B extends ScanBranch>(
   const scored: ScanMatch<B>[] = [];
   for (const b of branches) {
     let score = 0;
-    const chainHit = chainKeys(b.chain).some(has);
     // the city as the note may write it: the branch's city, or a town named in its address
     const addrTowns = (b.address || '').split(',').slice(1).map((p) => p.trim());
     const cityHit = [b.city, ...addrTowns].some((c) => cityKeys(c).some(has));
+    const chainHit =
+      chainKeys(b.chain).some(has) ||
+      (CHAIN_SHORT[b.chain] || []).some((sh) => [b.city, ...addrTowns].some((c) => has(flatHe(sh) + flatHe(c))));
     if (chainHit) score += 3;
     if (cityHit) score += 3;
     // the branch's own words, beyond the chain and city (for example "קרית אליעזר", "עזריאלי")
@@ -85,13 +98,24 @@ export function findBranchesInText<B extends ScanBranch>(
   return scored.sort((a, b) => b.score - a.score || a.branch.name.length - b.branch.name.length).slice(0, limit);
 }
 
+/**
+ * When no branch fits, the branches in a city that the note names in full ("קרית גת"), so he can pick one
+ * instead of a dead end. Empty when no city is named or the city has too many branches to list.
+ */
+export function branchesInCityOf<B extends ScanBranch>(text: string, branches: B[], max = 15): B[] {
+  const hay = flatHe(text);
+  const named = (c: string) => { const k = flatHe(c); return k.length >= 4 && hay.includes(k); };
+  const found = branches.filter((b) => named(b.city) || (b.address || '').split(',').slice(1).some((t) => named(t.trim())));
+  return found.length <= max ? found.sort((a, b) => a.name.localeCompare(b.name, 'he')) : [];
+}
+
 type OcrWorker = { recognize: (img: Blob | HTMLCanvasElement) => Promise<{ data: { text: string } }> };
 let workerPromise: Promise<OcrWorker> | null = null;
 
 function getWorker(): Promise<OcrWorker> {
   if (!workerPromise) {
     workerPromise = import('tesseract.js')
-      .then((t) => t.createWorker('heb') as unknown as Promise<OcrWorker>)
+      .then((t) => t.createWorker('heb+eng') as unknown as Promise<OcrWorker>)
       .catch((e) => {
         workerPromise = null;
         throw e;
@@ -119,7 +143,7 @@ async function shrink(file: Blob, maxSide = 2000): Promise<Blob | HTMLCanvasElem
   }
 }
 
-/** Reads the text of a photographed delivery note, on the phone. The first use downloads the Hebrew reader once. */
+/** Reads the text of a photographed delivery note, on the phone, in Hebrew and English (chains like "BOOM" are written in English). The first use downloads the readers once. */
 export async function readNotePhoto(file: Blob): Promise<string> {
   const [worker, img] = await Promise.all([getWorker(), shrink(file)]);
   const res = await worker.recognize(img);
@@ -138,6 +162,10 @@ export function noteCustomerName(text: string): string {
   for (const raw of candidates) {
     const cut = raw
       .replace(/סוכן.*$/, '')
+      // the branch's size tag in brackets: (S), (L), (XL)
+      .replace(/\([^)]{0,4}\)/g, ' ')
+      // "ל.משלם: 855" is the payer's account number, not a name
+      .replace(/(ל\s*\.?\s*)?משלם\s*:?\s*\d*/g, ' ')
       .split(/\d|בע["'״׳]?מ/)[0]
       .replace(/[^\u05D0-\u05EA\s]/g, ' ')
       .replace(/\s+/g, ' ')

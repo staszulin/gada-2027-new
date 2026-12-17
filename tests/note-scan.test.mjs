@@ -55,3 +55,35 @@ test('the customer name is taken from the "לכבוד" block of a real note', as
   assert.equal(nameKnown('מקס פולג', 'מקס סטוק נתניה'), false);
   assert.equal(nameKnown('מקס סטוק נתניה', 'מקס סטוק נתניה'), true);
 });
+test('a real note that writes the chain in English ("BOOM קרית גת") finds בום קרית גת', () => {
+  // as read on a real phone photo with Hebrew and English
+  const t = 'טלפון:\nחשבונית מס\n855 \u200fלכבוד: ל.משלם:\u200e ,\n2\n\u200fקרית גת\u200e BOOM ww\np Ke';
+  const found = findBranchesInText(t, branches).map((m) => m.branch.name);
+  assert.ok(found.length >= 1);
+  assert.ok(found.every((n) => n.startsWith('בום')), found.join(','));
+});
+test('when only the city is read, that city\'s branches are offered', async () => {
+  const { branchesInCityOf } = await import('../src/noteScan.ts');
+  // the same note read in Hebrew only: "BOOM" came out as letters that mean nothing
+  const t = '/ חשבונית מס\n, לכבוד: ל.משלם: ₪55\n2\n277 חוססם קרית גת';
+  assert.deepEqual(findBranchesInText(t, branches), []);
+  const inCity = branchesInCityOf(t, branches).map((b) => b.name);
+  assert.ok(inCity.includes('בום קרית גת'));
+  assert.ok(inCity.every((n) => /גת/.test(n)), inCity.join(','));
+  assert.deepEqual(branchesInCityOf('תעודת משלוח בלי עיר', branches), []);
+});
+test('the payer account "ל.משלם: 855" is not taken as the customer name', async () => {
+  const { noteCustomerName } = await import('../src/noteScan.ts');
+  assert.equal(noteCustomerName('לכבוד: ל.משלם: 855\nBOOM קרית גת'), 'קרית גת');
+});
+test('a real note "(L) מקס נתיבות 2018 בע"מ" finds מקס סטוק נתיבות; the size tag is not part of the name', async () => {
+  const { noteCustomerName } = await import('../src/noteScan.ts');
+  // as read on the real photo, once with English and once in Hebrew only, where (L) came out as (-1)
+  for (const t of ['תעודת משלוח\nלכבוד :\n\u200e(L) |\u200f מקס נתיבות 2018 בע"מ\n\u200fיוסף סמא וס .ב אבש',
+                   'תעודת משלוח\nלכבוד :\n, (-1) מקס נתיבות 2018 בע"מ\nיוסף סמא וס .ב אבש']) {
+    assert.deepEqual(findBranchesInText(t, branches).map((m) => m.branch.id), ['b-176']);
+    assert.equal(noteCustomerName(t), 'מקס נתיבות');
+  }
+  // "מקס" alone, away from a city, is not enough
+  assert.deepEqual(findBranchesInText('מקסים כהן\nנתיבות', branches).map((m) => m.branch.chain).filter((c) => c === 'מקס סטוק'), []);
+});

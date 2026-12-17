@@ -71,10 +71,15 @@ export function findBranchesInText<B extends ScanBranch>(
     if (has(flatHe(b.name))) score += ownWords.length ? 6 : 1;
     if ((aliases[b.id] || []).some((a) => has(flatHe(a)))) score += 5;
     ownWords.forEach((w) => { if (has(w)) score += 2; });
-    const street = (b.address || '').split(/[,\d]/)[0].trim();
-    if (street.length >= 3 && has(flatHe(street))) score += 3;
-    // a branch needs its chain or its own name, and its city or its own words, to count
-    if (score >= 5 && (chainHit || has(flatHe(b.name)))) scored.push({ branch: b, score });
+    // the street, without a leading "רחוב" or "רח'" that notes leave out
+    const street = (b.address || '').split(/[,\d]/)[0].trim().replace(/^(רחוב|רח['׳]|שדרות|שד['׳])\s*/, '');
+    const streetHit = street.length >= 3 && has(flatHe(street));
+    if (streetHit) score += 3;
+    // a branch needs its chain or its own name to count, or else its street and city together:
+    // real notes often name the franchise company ("מקס פולג 2018 בע"מ") and not the chain.
+    // a short street ("יפו", "הרצל") could turn up by chance among the items, so it is not enough on its own
+    const streetAndCity = streetHit && cityHit && flatHe(street).length >= 5;
+    if (score >= 5 && (chainHit || has(flatHe(b.name)) || streetAndCity)) scored.push({ branch: b, score });
   }
   return scored.sort((a, b) => b.score - a.score || a.branch.name.length - b.branch.name.length).slice(0, limit);
 }

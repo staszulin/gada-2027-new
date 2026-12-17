@@ -1,6 +1,7 @@
 import DispatchCopilot from './DispatchCopilot';
 import DriverContactRow from './DriverContactRow';
 import NoteScan from './NoteScan';
+import { NotifyAllBar, NotifyButton, useNotifySent } from './LoadNotify';
 import { belongsToDispatch, canChangeLoading } from './dispatchScope';
 import React, { Component, Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import branchesData from './branches.json';
@@ -60,6 +61,10 @@ export type Branch = {
   supplierGps?: string;
   agentName?: string;
   agentPhone?: string;
+  /** who gets the "delivery coordinated" WhatsApp at loading: storekeeper or branch manager */
+  contactName?: string;
+  contactPhone?: string;
+  contactRole?: 'storekeeper' | 'manager';
   /** names this branch goes by on delivery notes, saved from a photographed note */
   aliases?: string[];
 };
@@ -291,6 +296,9 @@ function normalizeBranch(raw: Record<string, unknown>, idx: number): Branch {
     supplierGps: String(raw.supplierGps || ''),
     agentName: String(raw.agentName || ''),
     agentPhone: String(raw.agentPhone || ''),
+    contactName: String(raw.contactName || ''),
+    contactPhone: String(raw.contactPhone || ''),
+    contactRole: raw.contactRole === 'manager' ? 'manager' : 'storekeeper',
     zone: ['north', 'sharon', 'center', 'jer', 'south', 'far'].includes(String(raw.zone)) ? (raw.zone as ZoneId) : undefined,
     stopType: raw.stopType === 'pickup' ? 'pickup' : 'delivery',
     stopPosition: raw.stopPosition === 'first' || raw.stopPosition === 'last' ? raw.stopPosition : 'auto',
@@ -1518,6 +1526,7 @@ function MainApp() {
   const [branchLimit, setBranchLimit] = useState<number>(40);
   // today in Israel; on Friday and Saturday the next work day is Sunday
   const [selectedDay, setSelectedDay] = useState<DayCode>(() => DAYS_LIST[israelDayIndex()] || 'א');
+  const notify = useNotifySent(selectedDay);
 
   // days that also run the contractor's truck (each truck has its own stops and its own 10-stop limit)
   const [contractorDaysSet, setContractorDaysSet] = useState<DayCode[]>(() => {
@@ -3252,6 +3261,12 @@ function MainApp() {
       window.alert('הטלפון של הסוכן לא נראה כמו מספר ישראלי. אפשר לכתוב למשל 050-1234567.');
       return;
     }
+    normalized.contactName = (normalized.contactName || '').trim();
+    normalized.contactPhone = (normalized.contactPhone || '').trim();
+    if (normalized.contactPhone && !localPhone(normalized.contactPhone)) {
+      window.alert('הטלפון של איש הקשר לא נראה כמו מספר ישראלי. אפשר לכתוב למשל 050-1234567.');
+      return;
+    }
 
     if (isAddingNew) {
       setBranches((prev) => [normalized, ...prev]);
@@ -4249,6 +4264,38 @@ function MainApp() {
                     type="tel"
                     value={editingBranch.agentPhone || ''}
                     onChange={(e) => setEditingBranch({ ...editingBranch, agentPhone: e.target.value })}
+                    placeholder="050-0000000"
+                  />
+                </label>
+              </div>
+              <div className="grid-2">
+                <label>
+                  איש קשר לתיאום אספקה
+                  <select
+                    value={editingBranch.contactRole || 'storekeeper'}
+                    onChange={(e) => setEditingBranch({ ...editingBranch, contactRole: e.target.value === 'manager' ? 'manager' : 'storekeeper' })}
+                  >
+                    <option value="storekeeper">מחסנאי</option>
+                    <option value="manager">מנהל סניף</option>
+                  </select>
+                </label>
+                <label>
+                  שם איש הקשר
+                  <input
+                    value={editingBranch.contactName || ''}
+                    onChange={(e) => setEditingBranch({ ...editingBranch, contactName: e.target.value })}
+                    placeholder="שם"
+                  />
+                </label>
+              </div>
+              <div className="grid-2">
+                <label>
+                  נייד של איש הקשר (לוואטסאפ בזמן העמסה)
+                  <input
+                    dir="ltr"
+                    type="tel"
+                    value={editingBranch.contactPhone || ''}
+                    onChange={(e) => setEditingBranch({ ...editingBranch, contactPhone: e.target.value })}
                     placeholder="050-0000000"
                   />
                 </label>
@@ -5606,8 +5653,16 @@ function MainApp() {
                       onPick={(b) => toggleLoaded(b.id, true)}
                       onUndo={(b) => toggleLoaded(b.id, false)}
                     />
+                    <NotifyAllBar
+                      branches={[...runStops].reverse().map((st) => st.branch)}
+                      deliveryDay={DAYS_LIST.indexOf(selectedDay)}
+                      today={israelDayIndex()}
+                      isSent={notify.isSent}
+                      onSent={notify.markSent}
+                    />
                     {[...runStops].reverse().map((st, i) => (
-                      <label key={st.branch.id} className={`load-row ${st.loaded ? 'is-loaded' : ''}`}>
+                      <div key={st.branch.id} className="load-item">
+                      <label className={`load-row ${st.loaded ? 'is-loaded' : ''}`}>
                         <input type="checkbox" checked={st.loaded} onChange={(e) => toggleLoaded(st.branch.id, e.target.checked)} />
                         <span className="load-num">{i + 1}</span>
                         <span className="load-body">
@@ -5620,6 +5675,16 @@ function MainApp() {
                         </span>
                         <span className="load-pl">{st.pallets}<small>משטחים</small></span>
                       </label>
+                      <div className="load-notify">
+                        <NotifyButton
+                          branch={st.branch}
+                          deliveryDay={DAYS_LIST.indexOf(selectedDay)}
+                          today={israelDayIndex()}
+                          sent={notify.isSent(st.branch.id)}
+                          onSent={() => notify.markSent(st.branch.id)}
+                        />
+                      </div>
+                      </div>
                     ))}
                   </div>
                 )}

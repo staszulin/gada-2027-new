@@ -136,5 +136,5 @@ export function coordinationMessage(branchName: string, contactName: string, whe
   const hello = contactName ? `שלום ${contactName}` : 'שלום';
   const dayName = DAY_NAMES[deliveryDay];
   const whenFull = when.startsWith('ביום') || !dayName ? when : `${when} (יום ${dayName})`;
-  return `${hello}, כאן גדה. האספקה לסניף ${branchName} תואמה ותגיע ${whenFull}. תודה!`;
+  return `${hello}, כאן גדא י.קרן בע״מ. האספקה לסניף ${branchName} תואמה ותגיע ${whenFull}. תודה!`;
 }

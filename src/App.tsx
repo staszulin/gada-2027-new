@@ -14,6 +14,18 @@ import { localPhone } from './driverLinks';
 import { agentForBranch, badZonePhones, cleanZoneAgents, zoneAgentsKey, zoneAgentsObject, type ZoneAgents } from './zoneAgents';
 import { cleanPhotoLog, dayOfKey, expiredKeys, PHOTO_KEEP_DAYS, type PhotoEntry, type PhotoLog } from './photoLog';
 import PhotoGallery from './PhotoGallery';
+import { ShiftBar, ShiftReport } from './ShiftClock';
+import {
+  cleanShiftLog,
+  endShift,
+  expiredShiftKeys,
+  mergeShiftLogs,
+  reopenShift,
+  shiftKey,
+  startShift,
+  type Shift,
+  type ShiftLog,
+} from './driverShift';
 import './index.css';
 
 export type DayCode = 'א' | 'ב' | 'ג' | 'ד' | 'ה';
@@ -498,6 +510,10 @@ const CONTRACTOR_DAYS_KEY = 'gada_contractor_days_v1';
 const ZONE_AGENTS_KEY = 'gada_zone_agents_v1';
 // record of every pallet photo (branch + time), kept after the order is cleared, for the gallery
 const PHOTO_LOG_KEY = 'gada_photo_log_v1';
+// driver work clock: start/end times per day and truck (no location), and the driver's name on this phone
+const SHIFT_LOG_KEY = 'gada_shift_log_v1';
+const SHIFT_PENDING_KEY = 'gada_shift_pending_v1';
+const DRIVER_NAME_KEY = 'gada_driver_name_v1';
 const TRUCK_LABELS: Record<TruckId, string> = { main: 'משאית ראשית', contractor: 'משאית קבלן' };
 function truckOf(o: Pick<WeeklyOrder, 'truck'>): TruckId {
   return o.truck === 'contractor' ? 'contractor' : 'main';
@@ -1312,6 +1328,49 @@ async function photoLogCloudGet(code: string): Promise<PhotoLog | null> {
   }
 }
 
+// driver work clock in the cloud: <code>/sh/<YYYY-MM-DD_truck>
+async function shiftCloudPut(code: string, key: string, sh: Shift | null): Promise<boolean> {
+  if (!code) return false;
+  try {
+    const res = await fetch(`${FB_URL}/${code}/sh/${key}.json`, {
+      method: sh ? 'PUT' : 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: sh ? JSON.stringify(sh) : undefined,
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function shiftCloudGet(code: string): Promise<ShiftLog | null> {
+  if (!code) return null;
+  try {
+    const res = await fetch(`${FB_URL}/${code}/sh.json`);
+    if (!res.ok) return null;
+    return cleanShiftLog(await res.json());
+  } catch {
+    return null;
+  }
+}
+
+function shiftPendingList(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(SHIFT_PENDING_KEY) || '[]');
+    return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function shiftPendingSet(keys: string[]) {
+  try {
+    localStorage.setItem(SHIFT_PENDING_KEY, JSON.stringify([...new Set(keys)]));
+  } catch {
+    /* storage full or blocked */
+  }
+}
+
 // once a day: remove cloud photos older than two months that no order on the board points to
 async function photoPrune(code: string, inUse: Set<string>) {
   const today = new Date().toISOString().slice(0, 10);
@@ -1493,6 +1552,21 @@ function MainApp() {
       return {};
     }
   });
+  const [shiftLog, setShiftLog] = useState<ShiftLog>(() => {
+    try {
+      return cleanShiftLog(JSON.parse(localStorage.getItem(SHIFT_LOG_KEY) || '{}'));
+    } catch {
+      return {};
+    }
+  });
+  const [driverName, setDriverName] = useState<string>(() => {
+    try {
+      return localStorage.getItem(DRIVER_NAME_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+  const [shiftMsg, setShiftMsg] = useState('');
   const [selectedTruck, setSelectedTruck] = useState<TruckId>('main');
   const [quickTruck, setQuickTruck] = useState<TruckId>('main');
   const [quickMerch, setQuickMerch] = useState(false);
@@ -1627,6 +1701,8 @@ function MainApp() {
   const lastFullO = useRef<number>(0);
   const lastFullB = useRef<number>(0);
   const backupCheckedFor = useRef<string>('');
+  const shiftLogRef = useRef(shiftLog);
+  shiftLogRef.current = shiftLog;
   const stateRef = useRef({ branches, weeklyOrders, contractorDaysSet, zoneAgents, photoLog });
   stateRef.current = { branches, weeklyOrders, contractorDaysSet, zoneAgents, photoLog };
   const busy = useRef<boolean>(false);
@@ -2410,6 +2486,61 @@ function MainApp() {
 
   useEffect(() => {
     try {
+      localStorage.setItem(SHIFT_LOG_KEY, JSON.stringify(shiftLog));
+    } catch {
+      /* storage full or blocked */
+    }
+  }, [shiftLog]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(DRIVER_NAME_KEY, driverName);
+    } catch {
+      /* storage full or blocked */
+    }
+  }, [driverName]);
+
+  // driver work clock: bring in days recorded on other phones, send up what this phone kept while offline
+  useEffect(() => {
+    if (tab !== 'run' || !syncCode) return;
+    let alive = true;
+    const pull = async () => {
+      const pending = shiftPendingList();
+      if (pending.length) {
+        const local = shiftLogRef.current;
+        const left: string[] = [];
+        for (const k of pending) if (local[k] && !(await shiftCloudPut(syncCode, k, local[k]))) left.push(k);
+        shiftPendingSet(left);
+      }
+      const cloud = await shiftCloudGet(syncCode);
+      if (!alive) return;
+      if (!cloud) {
+        setShiftMsg('אין חיבור לענן כרגע, מוצגות רק השעות שנשמרו בטלפון הזה.');
+        return;
+      }
+      setShiftMsg('');
+      const merged = mergeShiftLogs(cloud, shiftLogRef.current);
+      const expired = expiredShiftKeys(merged, israelDate());
+      expired.forEach((k) => delete merged[k]);
+      setShiftLog(merged);
+      for (const [k, sh] of Object.entries(merged)) if (!cloud[k] || cloud[k].u < sh.u) shiftCloudPut(syncCode, k, sh);
+      for (const k of expired) if (cloud[k]) shiftCloudPut(syncCode, k, null);
+    };
+    pull();
+    const timer = window.setInterval(pull, 60000);
+    const onVisible = () => document.visibilityState === 'visible' && pull();
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', onVisible);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', onVisible);
+    };
+  }, [tab, syncCode]);
+
+  useEffect(() => {
+    try {
       localStorage.setItem(PHOTO_LOG_KEY, JSON.stringify(photoLog));
     } catch {
       /* storage full or blocked */
@@ -2887,6 +3018,24 @@ function MainApp() {
     if (!o) return null;
     const b = branches.find((x) => x.id === o.branchId);
     return { b: o.branchId, n: b?.name || o.branchName, c: b?.city || o.city, ch: b?.chain || '', at };
+  }
+
+  function saveShift(sh: Shift) {
+    const key = shiftKey(sh.date, sh.truck);
+    setShiftLog((prev) => ({ ...prev, [key]: sh }));
+    shiftLogRef.current = { ...shiftLogRef.current, [key]: sh };
+    if (!syncCode) return;
+    shiftCloudPut(syncCode, key, sh).then((ok) => {
+      if (!ok) shiftPendingSet([...shiftPendingList(), key]);
+    });
+  }
+
+  // the day's clock starts by itself on the first ניווט press of today's line
+  function startShiftOnNav() {
+    const today = israelDate();
+    if (DAY_ORDER[selectedDay] !== israelDayIndex()) return;
+    if (shiftLogRef.current[shiftKey(today, selectedTruck)]) return;
+    saveShift(startShift(today, selectedTruck, driverName, Date.now()));
   }
 
   function photoLogChange(add: Record<string, PhotoEntry>, remove: string[]) {
@@ -5545,8 +5694,19 @@ function MainApp() {
                   const openId = drvOpenId && runStops.some((st) => st.branch.id === drvOpenId) ? drvOpenId : current?.branch.id;
                   const where = (b: Branch) =>
                     b.address ? (b.address.includes(b.city) ? b.address : `${b.address}, ${b.city}`) : b.city;
+                  const shiftToday = DAY_ORDER[selectedDay] === israelDayIndex();
+                  const shift = shiftToday ? shiftLog[shiftKey(israelDate(), selectedTruck)] || null : null;
                   return (
                     <div className="card drv-clean">
+                      <ShiftBar
+                        shift={shift}
+                        driver={driverName}
+                        onDriver={setDriverName}
+                        isToday={shiftToday}
+                        allDone={!current}
+                        onEnd={() => shift && saveShift(endShift(shift, Date.now()))}
+                        onReopen={() => shift && saveShift(reopenShift(shift, Date.now()))}
+                      />
                       <div className="drv-head">
                         <b>
                           {runCounts.done} מתוך {runCounts.total} סופקו
@@ -5612,7 +5772,7 @@ function MainApp() {
                                 {st.hasReturns && <span>🔄 החזרות</span>}
                               </div>
                               {st.status === 'open' && (
-                                <a className="btn drv-nav" href={buildWazeLinkForBranch(st.branch)} target="_blank" rel="noreferrer">
+                                <a className="btn drv-nav" href={buildWazeLinkForBranch(st.branch)} target="_blank" rel="noreferrer" onClick={startShiftOnNav}>
                                   🧭 ניווט
                                 </a>
                               )}
@@ -5707,6 +5867,7 @@ function MainApp() {
                 )}
               </>
             )}
+            {runView === 'report' && <ShiftReport log={shiftLog} today={israelDate()} note={shiftMsg} onSave={saveShift} />}
           </div>
         )}
 

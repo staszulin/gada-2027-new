@@ -574,3 +574,13 @@ input[type='time'] { text-align: right; }
 .note-scan { margin: 8px 0; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .note-scan .qa-results { width: 100%; }
 .note-scan-text { white-space: pre-wrap; direction: rtl; font-size: 12px; max-height: 30vh; overflow-y: auto; width: 100%; padding: 8px; border-radius: 10px; background: rgba(0,0,0,.25); margin: 0; }
+
+/* ---------- gallery of pallet photos: chain -> branch -> photos by day ---------- */
+.gallery .gal-path { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.gallery .gal-list { display: flex; flex-direction: column; gap: 8px; }
+.gallery .gal-item { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: start; padding: 12px 14px; background: var(--s2); border: 1px solid var(--line2); border-radius: var(--rc); color: var(--text); font: inherit; cursor: pointer; }
+.gallery .gal-day h3 { font-size: 15px; margin: 16px 0 8px; }
+.gallery .gal-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+.gallery .gal-tile { display: flex; flex-direction: column; gap: 2px; padding: 0; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; }
+.gallery .gal-tile img, .gallery .gal-ph { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; border: 1px solid var(--line2); }
+.gallery .gal-ph { display: flex; align-items: center; justify-content: center; background: var(--s2); color: var(--muted); font-size: 13px; }

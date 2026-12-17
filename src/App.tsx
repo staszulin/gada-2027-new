@@ -11,6 +11,8 @@ import { fixHastokModiin, HASTOK_AZRIELI_ID, HASTOK_EINAV_ID } from './branchFix
 import { isShortMapsLink, parseGpsPoint } from './gpsInput';
 import { localPhone } from './driverLinks';
 import { agentForBranch, badZonePhones, cleanZoneAgents, zoneAgentsKey, zoneAgentsObject, type ZoneAgents } from './zoneAgents';
+import { cleanPhotoLog, dayOfKey, expiredKeys, type PhotoEntry, type PhotoLog } from './photoLog';
+import PhotoGallery from './PhotoGallery';
 import './index.css';
 
 export type DayCode = 'א' | 'ב' | 'ג' | 'ד' | 'ה';
@@ -480,6 +482,8 @@ const DAY_STOP_MAX = 11;
 const CONTRACTOR_DAYS_KEY = 'gada_contractor_days_v1';
 // the sales agent of each zone (name + phone); a branch with no agent on its card uses its zone's agent
 const ZONE_AGENTS_KEY = 'gada_zone_agents_v1';
+// record of every pallet photo (branch + time), kept after the order is cleared, for the gallery
+const PHOTO_LOG_KEY = 'gada_photo_log_v1';
 const TRUCK_LABELS: Record<TruckId, string> = { main: 'משאית ראשית', contractor: 'משאית קבלן' };
 function truckOf(o: Pick<WeeklyOrder, 'truck'>): TruckId {
   return o.truck === 'contractor' ? 'contractor' : 'main';
@@ -1029,6 +1033,11 @@ const FULL_ORDERS_EVERY_MS = 60_000;
 const FULL_BRANCHES_EVERY_MS = 10 * 60_000;
 
 // date in Israel (YYYY-MM-DD), not the phone's or UTC date
+// "HH:MM" in Israel time
+function israelTime(d: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
+}
+
 function israelDate(d: Date = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Jerusalem',
@@ -1263,6 +1272,32 @@ async function photoFlushPending(code: string) {
   photoPendingSet([...left, ...photoPendingList().filter((k) => !list.includes(k))]);
 }
 
+// add or remove entries of the photo record in the cloud (null removes one)
+async function photoLogCloudPatch(code: string, patch: Record<string, PhotoEntry | null>): Promise<boolean> {
+  if (!code || Object.keys(patch).length === 0) return true;
+  try {
+    const res = await fetch(`${FB_URL}/${code}/pl.json`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function photoLogCloudGet(code: string): Promise<PhotoLog | null> {
+  if (!code) return null;
+  try {
+    const res = await fetch(`${FB_URL}/${code}/pl.json`);
+    if (!res.ok) return null;
+    return cleanPhotoLog(await res.json());
+  } catch {
+    return null;
+  }
+}
+
 // once a day: remove cloud photos older than 30 days that no order points to
 async function photoPrune(code: string, inUse: Set<string>) {
   const today = new Date().toISOString().slice(0, 10);
@@ -1299,8 +1334,8 @@ function PhotoViewer(props: {
   photoKey: string;
   title: string;
   onClose: () => void;
-  onRetake: () => void;
-  onDelete: () => void;
+  onRetake?: () => void;
+  onDelete?: () => void;
 }) {
   const [data, setData] = useState<string | null>(null);
   const [state, setState] = useState<'loading' | 'ok' | 'missing'>('loading');
@@ -1351,16 +1386,18 @@ function PhotoViewer(props: {
         </div>
         <div className="ph-actions">
           <button type="button" className="btn btn-gold" disabled={!data} onClick={share}>📤 שתף</button>
-          <button type="button" className="btn" onClick={props.onRetake}>📸 צלם מחדש</button>
-          <button
-            type="button"
-            className="btn btn-danger"
-            onClick={() => {
-              if (window.confirm('למחוק את התמונה?')) props.onDelete();
-            }}
-          >
-            🗑 מחק
-          </button>
+          {props.onRetake && <button type="button" className="btn" onClick={props.onRetake}>📸 צלם מחדש</button>}
+          {props.onDelete && (
+            <button
+              type="button"
+              className="btn btn-danger"
+              onClick={() => {
+                if (window.confirm('למחוק את התמונה?')) props.onDelete?.();
+              }}
+            >
+              🗑 מחק
+            </button>
+          )}
         </div>
         {msg && <div className="toast-inline">{msg}</div>}
       </div>
@@ -1393,7 +1430,7 @@ function MainApp() {
     return [];
   });
 
-  const [tab, setTab] = useState<'weekly' | 'route' | 'run' | 'branches' | 'backup'>('weekly');
+  const [tab, setTab] = useState<'weekly' | 'route' | 'run' | 'branches' | 'gallery' | 'backup'>('weekly');
   const [runView, setRunView] = useState<'load' | 'driver' | 'report'>('driver');
   const [failPickId, setFailPickId] = useState<string | null>(null);
   const [reportToast, setReportToast] = useState('');
@@ -1418,6 +1455,13 @@ function MainApp() {
     }
   });
   const [zoneAgentsDraft, setZoneAgentsDraft] = useState<ZoneAgents | null>(null);
+  const [photoLog, setPhotoLog] = useState<PhotoLog>(() => {
+    try {
+      return cleanPhotoLog(JSON.parse(localStorage.getItem(PHOTO_LOG_KEY) || '{}'));
+    } catch {
+      return {};
+    }
+  });
   const [selectedTruck, setSelectedTruck] = useState<TruckId>('main');
   const [quickTruck, setQuickTruck] = useState<TruckId>('main');
   const [quickMerch, setQuickMerch] = useState(false);
@@ -1552,8 +1596,8 @@ function MainApp() {
   const lastFullO = useRef<number>(0);
   const lastFullB = useRef<number>(0);
   const backupCheckedFor = useRef<string>('');
-  const stateRef = useRef({ branches, weeklyOrders, contractorDaysSet, zoneAgents });
-  stateRef.current = { branches, weeklyOrders, contractorDaysSet, zoneAgents };
+  const stateRef = useRef({ branches, weeklyOrders, contractorDaysSet, zoneAgents, photoLog });
+  stateRef.current = { branches, weeklyOrders, contractorDaysSet, zoneAgents, photoLog };
   const busy = useRef<boolean>(false);
 
   function snapshotMaps(bs: Branch[], os: WeeklyOrder[]) {
@@ -2063,9 +2107,22 @@ function MainApp() {
         if (syncReady.current) {
           dailyCloudBackup(syncCode).catch(() => {});
           photoFlushPending(syncCode).catch(() => {});
+          const log = stateRef.current.photoLog;
+          const expired = new Set(expiredKeys(log, israelDate()));
+          if (expired.size) {
+            setPhotoLog((prev) => {
+              const next = { ...prev };
+              expired.forEach((k) => delete next[k]);
+              return next;
+            });
+            photoLogCloudPatch(syncCode, Object.fromEntries([...expired].map((k) => [k, null]))).catch(() => {});
+          }
           photoPrune(
             syncCode,
-            new Set(stateRef.current.weeklyOrders.map((o) => o.photo || '').filter(Boolean))
+            new Set([
+              ...stateRef.current.weeklyOrders.map((o) => o.photo || '').filter(Boolean),
+              ...Object.keys(log).filter((k) => !expired.has(k)),
+            ])
           ).catch(() => {});
         }
       } catch {
@@ -2316,6 +2373,14 @@ function MainApp() {
       /* storage full or blocked */
     }
   }, [zoneAgents]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(PHOTO_LOG_KEY, JSON.stringify(photoLog));
+    } catch {
+      /* storage full or blocked */
+    }
+  }, [photoLog]);
 
   // the agent the driver calls: the branch card's own agent, or else the agent of the branch's zone
   function withAgent(b: Branch): Branch {
@@ -2782,6 +2847,64 @@ function MainApp() {
     window.setTimeout(() => setPhotoToast(''), 3000);
   }
 
+  // what the gallery keeps about a photo: the branch of the stop and when it was taken
+  function photoEntryFor(orderIds: string[], at: string): PhotoEntry | null {
+    const o = weeklyOrders.find((x) => orderIds.includes(x.id));
+    if (!o) return null;
+    const b = branches.find((x) => x.id === o.branchId);
+    return { b: o.branchId, n: b?.name || o.branchName, c: b?.city || o.city, ch: b?.chain || '', at };
+  }
+
+  function photoLogChange(add: Record<string, PhotoEntry>, remove: string[]) {
+    setPhotoLog((prev) => {
+      const next = { ...prev, ...add };
+      remove.forEach((k) => delete next[k]);
+      return next;
+    });
+    if (syncCode) {
+      const patch: Record<string, PhotoEntry | null> = { ...add };
+      remove.forEach((k) => (patch[k] = null));
+      photoLogCloudPatch(syncCode, patch).catch(() => {});
+    }
+  }
+
+  // gallery: bring in photos taken on other phones, and record photos of current orders taken before the record existed
+  const [galleryMsg, setGalleryMsg] = useState('');
+  const [galleryView, setGalleryView] = useState<{ key: string; title: string } | null>(null);
+  useEffect(() => {
+    if (tab !== 'gallery') return;
+    let alive = true;
+    (async () => {
+      const local = stateRef.current.photoLog;
+      const add: PhotoLog = {};
+      for (const o of stateRef.current.weeklyOrders) {
+        if (!o.photo || local[o.photo] || add[o.photo]) continue;
+        const b = stateRef.current.branches.find((x) => x.id === o.branchId);
+        add[o.photo] = { b: o.branchId, n: b?.name || o.branchName, c: b?.city || o.city, ch: b?.chain || '', at: dayOfKey(o.photo) };
+      }
+      let cloud: PhotoLog | null = null;
+      if (syncCode) {
+        setGalleryMsg('טוען תמונות מהענן…');
+        cloud = await photoLogCloudGet(syncCode);
+        if (!alive) return;
+        setGalleryMsg(cloud ? '' : 'אין חיבור לענן כרגע, מוצגות רק התמונות שבטלפון הזה.');
+      }
+      const merged = { ...(cloud || {}), ...local, ...add };
+      const expired = expiredKeys(merged, israelDate());
+      expired.forEach((k) => delete merged[k]);
+      setPhotoLog(merged);
+      if (syncCode && cloud) {
+        const up: Record<string, PhotoEntry | null> = {};
+        for (const [k, e] of Object.entries(merged)) if (!cloud[k]) up[k] = e;
+        for (const k of expired) if (cloud[k]) up[k] = null;
+        photoLogCloudPatch(syncCode, up).catch(() => {});
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [tab, syncCode]);
+
   async function onPhotoPicked(file: File | undefined) {
     const target = photoTargetRef.current;
     photoTargetRef.current = null;
@@ -2805,6 +2928,8 @@ function MainApp() {
         photoLocalPut(k, null);
         if (syncCode) photoCloudPut(syncCode, k, null);
       });
+      const entry = photoEntryFor(target.orderIds, `${israelDate()} ${israelTime()}`);
+      photoLogChange(entry ? { [key]: entry } : {}, [...oldKeys]);
       showPhotoToast(
         !syncCode ? '📸 התמונה נשמרה בטלפון' : uploaded ? '📸 התמונה נשמרה ועלתה לענן' : '📸 נשמרה בטלפון, תעלה לענן כשתחזור קליטה'
       );
@@ -2820,6 +2945,7 @@ function MainApp() {
     photoLocalPut(key, null);
     photoPendingSet(photoPendingList().filter((k) => k !== key));
     if (syncCode) photoCloudPut(syncCode, key, null);
+    photoLogChange({}, [key]);
     setPhotoView(null);
   }
 
@@ -3674,6 +3800,9 @@ function MainApp() {
         </button>
         <button type="button" className={tab === 'branches' ? 'active' : ''} aria-current={tab === 'branches' ? 'page' : undefined} onClick={() => setTab('branches')}>
           סניפים
+        </button>
+        <button type="button" className={tab === 'gallery' ? 'active' : ''} aria-current={tab === 'gallery' ? 'page' : undefined} onClick={() => setTab('gallery')}>
+          🖼 גלריה
         </button>
         <button type="button" className={tab === 'backup' ? 'active' : ''} aria-current={tab === 'backup' ? 'page' : undefined} onClick={() => setTab('backup')}>
           גיבוי
@@ -5712,6 +5841,18 @@ function MainApp() {
           </div>
         )}
 
+        {tab === 'gallery' && (
+          <PhotoGallery
+            log={photoLog}
+            branches={branches}
+            note={galleryMsg || (!syncCode ? 'בלי קוד סנכרון מוצגות רק התמונות שצולמו בטלפון הזה.' : '')}
+            load={(key) => photoLoad(syncCode, key)}
+            onOpen={(key, title) => setGalleryView({ key, title })}
+          />
+        )}
+        {galleryView && (
+          <PhotoViewer code={syncCode} photoKey={galleryView.key} title={galleryView.title} onClose={() => setGalleryView(null)} />
+        )}
         {tab === 'backup' && (
           <div className="card sync-card">
             <h2>☁ סנכרון בין מכשירים</h2>

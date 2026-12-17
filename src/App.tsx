@@ -11,7 +11,7 @@ import { fixHastokModiin, HASTOK_AZRIELI_ID, HASTOK_EINAV_ID } from './branchFix
 import { isShortMapsLink, parseGpsPoint } from './gpsInput';
 import { localPhone } from './driverLinks';
 import { agentForBranch, badZonePhones, cleanZoneAgents, zoneAgentsKey, zoneAgentsObject, type ZoneAgents } from './zoneAgents';
-import { cleanPhotoLog, dayOfKey, expiredKeys, type PhotoEntry, type PhotoLog } from './photoLog';
+import { cleanPhotoLog, dayOfKey, expiredKeys, PHOTO_KEEP_DAYS, type PhotoEntry, type PhotoLog } from './photoLog';
 import PhotoGallery from './PhotoGallery';
 import './index.css';
 
@@ -1298,7 +1298,7 @@ async function photoLogCloudGet(code: string): Promise<PhotoLog | null> {
   }
 }
 
-// once a day: remove cloud photos older than 30 days that no order points to
+// once a day: remove cloud photos older than two months that no order on the board points to
 async function photoPrune(code: string, inUse: Set<string>) {
   const today = new Date().toISOString().slice(0, 10);
   const mark = `gada_photo_prune_${code}`;
@@ -1306,7 +1306,7 @@ async function photoPrune(code: string, inUse: Set<string>) {
   const res = await fetch(`${FB_URL}/${code}/ph.json?shallow=true`);
   if (!res.ok) return;
   const keys = Object.keys((await res.json()) || {});
-  const limit = new Date(Date.now() - 30 * 86400000);
+  const limit = new Date(Date.now() - PHOTO_KEEP_DAYS * 86400000);
   const lim = `p${limit.getFullYear()}${String(limit.getMonth() + 1).padStart(2, '0')}${String(limit.getDate()).padStart(2, '0')}`;
   const old = keys.filter((k) => !inUse.has(k) && k.slice(0, 9) < lim);
   if (old.length) {
@@ -2110,6 +2110,9 @@ function MainApp() {
           const log = stateRef.current.photoLog;
           const expired = new Set(expiredKeys(log, israelDate()));
           if (expired.size) {
+            expired.forEach((k) => {
+              if (!stateRef.current.weeklyOrders.some((o) => o.photo === k)) photoLocalPut(k, null);
+            });
             setPhotoLog((prev) => {
               const next = { ...prev };
               expired.forEach((k) => delete next[k]);
@@ -5851,7 +5854,16 @@ function MainApp() {
           />
         )}
         {galleryView && (
-          <PhotoViewer code={syncCode} photoKey={galleryView.key} title={galleryView.title} onClose={() => setGalleryView(null)} />
+          <PhotoViewer
+            code={syncCode}
+            photoKey={galleryView.key}
+            title={galleryView.title}
+            onClose={() => setGalleryView(null)}
+            onDelete={() => {
+              deletePhoto(galleryView.key, weeklyOrders.filter((o) => o.photo === galleryView.key).map((o) => o.id));
+              setGalleryView(null);
+            }}
+          />
         )}
         {tab === 'backup' && (
           <div className="card sync-card">

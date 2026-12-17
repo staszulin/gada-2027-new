@@ -11,8 +11,8 @@ export type PhotoEntry = {
 };
 export type PhotoLog = Record<string, PhotoEntry>;
 
-// how long the gallery keeps a photo (the cloud keeps photos with no record only 30 days)
-export const PHOTO_KEEP_DAYS = 90;
+// pallet photos are kept two months after they were taken, then removed for good
+export const PHOTO_KEEP_DAYS = 60;
 
 const KEY_RE = /^p\d{8}-[a-z0-9]+$/;
 

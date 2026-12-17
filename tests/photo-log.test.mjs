@@ -19,7 +19,7 @@ test('expiredKeys drops photos older than the keeping time', () => {
     'p20260901-a': { b: '1', at: '2026-09-01 10:00' },
     'p20261201-b': { b: '1', at: '2026-12-01 10:00' },
   });
-  assert.deepEqual(expiredKeys(log, '2026-12-17', 90), ['p20260901-a']);
+  assert.deepEqual(expiredKeys(log, '2026-12-17', 60), ['p20260901-a']);
 });
 
 test('galleryIndex groups by chain and branch; branchPhotos by day, newest first', () => {

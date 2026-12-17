@@ -51,6 +51,7 @@ export default function PhotoGallery(props: {
   return (
     <div className="card gallery">
       <h2>🖼 גלריית משטחים</h2>
+      <p className="muted">תמונות נשמרות חודשיים מיום הצילום ואז נמחקות לבד. כדי למחוק תמונה לפני כן, פתחו אותה ולחצו 🗑 מחק.</p>
       {props.note && <p className="muted">{props.note}</p>}
       {(current || branch) && (
         <div className="gal-path">

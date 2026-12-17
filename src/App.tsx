@@ -77,6 +77,8 @@ export type WeeklyOrder = {
   status?: 'done' | 'failed';
   failReason?: string;
   statusAt?: string;
+  // at a stop with returns, the driver's answer when he marked it delivered: took the returns or not
+  retTaken?: 'yes' | 'no';
   loaded?: boolean;
   // which truck carries it: the main truck, or the contractor's truck added for that day
   truck?: TruckId;
@@ -1118,6 +1120,7 @@ function normalizeOrderRemote(r: Record<string, unknown>, i: number): WeeklyOrde
     status: r.status === 'done' || r.status === 'failed' ? r.status : undefined,
     failReason: r.failReason ? String(r.failReason) : undefined,
     statusAt: r.statusAt ? String(r.statusAt) : undefined,
+    retTaken: r.retTaken === 'yes' || r.retTaken === 'no' ? r.retTaken : undefined,
     loaded: r.loaded ? true : undefined,
     truck: r.truck === 'contractor' ? 'contractor' : undefined,
     merch: typeof r.merch === 'boolean' ? r.merch : undefined,
@@ -1460,6 +1463,8 @@ function MainApp() {
   const [tab, setTab] = useState<'weekly' | 'route' | 'run' | 'branches' | 'gallery' | 'backup'>('weekly');
   const [runView, setRunView] = useState<'load' | 'driver' | 'report'>('driver');
   const [failPickId, setFailPickId] = useState<string | null>(null);
+  // driver pressed סופק at a stop with returns: ask whether he took them before marking it
+  const [retAskId, setRetAskId] = useState<string | null>(null);
   // clean driver screen: which stop is opened by hand (null = the next open stop) and the extra-actions row
   const [drvOpenId, setDrvOpenId] = useState<string | null>(null);
   const [drvMore, setDrvMore] = useState(false);
@@ -3018,7 +3023,8 @@ function MainApp() {
   }
 
   // driver screen: mark every order of this branch on the selected day
-  function setStopStatus(branchId: string, status: 'done' | 'failed' | null, reason = '') {
+  // retTaken: at a stop with returns, whether the driver took them (asked when he presses סופק)
+  function setStopStatus(branchId: string, status: 'done' | 'failed' | null, reason = '', retTaken?: 'yes' | 'no') {
     const at = nowHHMM();
     setWeeklyOrders((prev) =>
       prev.map((o) =>
@@ -3028,6 +3034,7 @@ function MainApp() {
               status: status || undefined,
               failReason: status === 'failed' ? reason : undefined,
               statusAt: status ? at : undefined,
+              retTaken: status === 'done' ? retTaken : undefined,
               delivered: status === 'done',
             }
           : o
@@ -3035,6 +3042,7 @@ function MainApp() {
     );
     setBranches((prev) => prev.map((b) => (b.id === branchId ? { ...b, delivered: status === 'done' } : b)));
     setFailPickId(null);
+    setRetAskId(null);
   }
 
   function toggleLoaded(branchId: string, value: boolean) {
@@ -3583,6 +3591,8 @@ function MainApp() {
           pallets: st.orders.reduce((sum, o) => sum + (o.pallets || 0), 0),
           loaded: st.orders.every((o) => o.loaded),
           hasReturns: st.orders.some((o) => o.hasReturns) || st.branch.hasReturns,
+          returnsNote: st.orders.find((o) => o.hasReturns && o.returnsNote)?.returnsNote || (st.branch.hasReturns ? st.branch.returnsNote : '') || '',
+          retTaken: st.orders.find((o) => o.retTaken)?.retTaken,
         };
       });
   }, [stopsWithEta, dayOrders, selectedDay, selectedTruck]);
@@ -3611,6 +3621,13 @@ function MainApp() {
       runStops
         .filter((s) => s.status === 'failed')
         .forEach((s) => lines.push(`• ${s.branch.name}, ${s.branch.city}${s.failReason ? ` (${s.failReason})` : ''}`));
+    }
+    const retNo = runStops.filter((s) => s.status === 'done' && s.retTaken === 'no');
+    const retYes = runStops.filter((s) => s.status === 'done' && s.retTaken === 'yes');
+    if (retYes.length > 0) lines.push(`🔄 החזרות נלקחו: ${retYes.map((s) => s.branch.name).join(', ')}`);
+    if (retNo.length > 0) {
+      lines.push(`⚠️ החזרות לא נלקחו: ${retNo.length}`);
+      retNo.forEach((s) => lines.push(`• ${s.branch.name}, ${s.branch.city}`));
     }
     if (runCounts.open > 0) {
       lines.push(`⏳ עוד לא סומן: ${runCounts.open}`);
@@ -5574,6 +5591,7 @@ function MainApp() {
                                   setDrvOpenId(st.branch.id);
                                   setDrvMore(false);
                                   setFailPickId(null);
+                                  setRetAskId(null);
                                 }}
                               >
                                 <span className="drv-dot">{st.status === 'done' ? '✓' : st.status === 'failed' ? '✕' : st.num}</span>
@@ -5583,7 +5601,7 @@ function MainApp() {
                                     {st.status === 'open'
                                       ? `${st.branch.city} • ${st.pallets} משטחים`
                                       : st.status === 'done'
-                                      ? `סופק${st.statusAt ? ` ${st.statusAt}` : ''}`
+                                      ? `סופק${st.statusAt ? ` ${st.statusAt}` : ''}${st.retTaken === 'yes' ? ' • 🔄 החזרות נלקחו' : st.retTaken === 'no' ? ' • ⚠️ החזרות לא נלקחו' : ''}`
                                       : `לא סופק${st.failReason ? `: ${st.failReason}` : ''}`}
                                   </small>
                                 </span>
@@ -5616,13 +5634,42 @@ function MainApp() {
                                   🧭 ניווט
                                 </a>
                               )}
-                              {st.status === 'open' && failPickId !== st.branch.id && (
+                              {st.status === 'open' && failPickId !== st.branch.id && retAskId !== st.branch.id && (
                                 <div className="drv-actions">
-                                  <button type="button" className="btn drv-ok" onClick={() => { setStopStatus(st.branch.id, 'done'); setDrvOpenId(null); setDrvMore(false); }}>
+                                  <button
+                                    type="button"
+                                    className="btn drv-ok"
+                                    onClick={() => {
+                                      if (st.hasReturns) {
+                                        setRetAskId(st.branch.id);
+                                        return;
+                                      }
+                                      setStopStatus(st.branch.id, 'done');
+                                      setDrvOpenId(null);
+                                      setDrvMore(false);
+                                    }}
+                                  >
                                     ✓ סופק
                                   </button>
-                                  <button type="button" className="btn drv-no" onClick={() => setFailPickId(st.branch.id)}>
+                                  <button type="button" className="btn drv-no" onClick={() => { setFailPickId(st.branch.id); setRetAskId(null); }}>
                                     ✕ לא סופק
+                                  </button>
+                                </div>
+                              )}
+                              {st.status === 'open' && retAskId === st.branch.id && (
+                                <div className="drv-ret-ask">
+                                  <b>🔄 בסניף הזה יש החזרות. לקחת אותן?</b>
+                                  {st.returnsNote && <small>{st.returnsNote}</small>}
+                                  <div className="drv-actions">
+                                    <button type="button" className="btn drv-ok" onClick={() => { setStopStatus(st.branch.id, 'done', '', 'yes'); setDrvOpenId(null); setDrvMore(false); }}>
+                                      ✓ כן, לקחתי
+                                    </button>
+                                    <button type="button" className="btn drv-no" onClick={() => { setStopStatus(st.branch.id, 'done', '', 'no'); setDrvOpenId(null); setDrvMore(false); }}>
+                                      ✕ לא לקחתי
+                                    </button>
+                                  </div>
+                                  <button type="button" className="pill" onClick={() => setRetAskId(null)}>
+                                    ביטול
                                   </button>
                                 </div>
                               )}
@@ -5646,6 +5693,8 @@ function MainApp() {
                                   <span>
                                     {st.status === 'done' ? '✓ סופק' : `✕ לא סופק${st.failReason ? `: ${st.failReason}` : ''}`}
                                     {st.statusAt ? ` • ${st.statusAt}` : ''}
+                                    {st.status === 'done' && st.retTaken === 'yes' ? ' • 🔄 החזרות נלקחו' : ''}
+                                    {st.status === 'done' && st.retTaken === 'no' ? ' • ⚠️ החזרות לא נלקחו' : ''}
                                   </span>
                                   <button type="button" className="btn btn-xs" onClick={() => setStopStatus(st.branch.id, null)}>
                                     בטל סימון

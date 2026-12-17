@@ -646,3 +646,20 @@ input[type='time'] { text-align: right; }
 .tt td.tt-sep { padding: 6px 8px; font-size: 12px; font-weight: 700; color: var(--muted); background: rgba(255,255,255,.05); border-top: 2px solid rgba(255,255,255,.18); white-space: nowrap; }
 .tt td.tt-sep-contractor { color: rgb(196,181,253); border-top-color: rgba(167,139,250,.7); }
 .tt td.tt-sep-van { color: rgb(134,224,206); border-top-color: rgba(94,200,180,.7); }
+
+/* merchandisers' week (👷 סדרנים in the weekly board) */
+.tt-board-scroll[hidden]{display:none}
+.mb-board{display:grid;gap:12px;padding:4px 4px 8px}
+@media (min-width:760px){.mb-board{grid-template-columns:1fr 1fr}.mb-hint{grid-column:1/-1}}
+.mb-person{border:1px solid #cbd5e1;border-radius:12px;padding:10px 12px;background:rgba(21,94,117,.04)}
+.mb-person h3{margin:0 0 8px;font-size:20px;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.mb-person h3 small{font-size:14px;font-weight:400;color:#64748b}
+.mb-day{border-top:1px solid #e2e8f0;padding:8px 0}
+.mb-day-name{display:block;font-size:16px;margin-bottom:4px;color:#155e75}
+.mb-day ul{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.mb-day li button{width:100%;text-align:right;display:flex;flex-direction:column;gap:2px;border:1px solid #e2e8f0;border-radius:8px;background:transparent;color:inherit;padding:8px 10px;min-height:48px;font:inherit}
+.mb-day li button span{font-size:16px;font-weight:600}
+.mb-day li button small{color:#64748b;font-size:13px}
+.mb-day li.mb-done button{opacity:.55}
+.mb-hint{margin:0;color:#64748b;font-size:13px}
+@media print{.mb-board{display:none}}

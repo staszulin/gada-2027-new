@@ -14,6 +14,7 @@ import { localPhone } from './driverLinks';
 import { agentForBranch, badZonePhones, cleanZoneAgents, zoneAgentsKey, zoneAgentsObject, type ZoneAgents } from './zoneAgents';
 import { cleanPhotoLog, dayOfKey, expiredKeys, PHOTO_KEEP_DAYS, type PhotoEntry, type PhotoLog } from './photoLog';
 import PhotoGallery from './PhotoGallery';
+import { MERCHANDISERS, cleanMerchName, defaultMerchFor, merchBoard, merchOfOrder } from './merchandisers';
 import './index.css';
 
 export type DayCode = 'א' | 'ב' | 'ג' | 'ד' | 'ה';
@@ -84,6 +85,8 @@ export type WeeklyOrder = {
   truck?: TruckId;
   // per-order overrides; absent means the branch's own setting
   merch?: boolean;
+  // which merchandiser goes (אליה / נתי); absent means the zone's default
+  merchBy?: string;
   early?: boolean;
   // Jerusalem orders wait for a special Jerusalem run until Stas picks its day
   jerHold?: boolean;
@@ -1132,6 +1135,7 @@ function normalizeOrderRemote(r: Record<string, unknown>, i: number): WeeklyOrde
     loaded: r.loaded ? true : undefined,
     truck: r.truck === 'contractor' || r.truck === 'van' ? r.truck : undefined,
     merch: typeof r.merch === 'boolean' ? r.merch : undefined,
+    merchBy: cleanMerchName(r.merchBy),
     early: typeof r.early === 'boolean' ? r.early : undefined,
     jerHold: r.jerHold ? true : undefined,
     thuOk: r.thuOk ? true : undefined,
@@ -4014,6 +4018,28 @@ function MainApp() {
                     </button>
                   </div>
                 )}
+                {!o.cheetah && isMerch && (() => {
+                  const zone = zoneOfOrder(o);
+                  const who = merchOfOrder(o, zone);
+                  return (
+                    <>
+                      <div className="os-label">איזה סדרן</div>
+                      <div className="os-chips">
+                        {MERCHANDISERS.map((m) => (
+                          <button
+                            key={m}
+                            type="button"
+                            className={`chip ${who === m ? 'on' : ''}`}
+                            aria-pressed={who === m}
+                            onClick={() => patchOrder(o.id, { merchBy: m === defaultMerchFor(zone) ? undefined : m })}
+                          >
+                            👷 {m}
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  );
+                })()}
 
                 <label className="os-note">
                   הערה
@@ -4789,7 +4815,7 @@ function MainApp() {
                                         aria-pressed={isMerch}
                                         onClick={() => setOrderFlag(ord.id, 'merch', !isMerch)}
                                       >
-                                        {isMerch ? '👷 סדרן: כן' : 'סדרן: לא'}
+                                        {isMerch ? `👷 סדרן: ${merchOfOrder(ord, zoneOfOrder(ord))}` : 'סדרן: לא'}
                                       </button>
                                       <button
                                         type="button"
@@ -6372,7 +6398,7 @@ function WeekTable(props: {
   onRoute: (d: DayCode) => void;
 }) {
   const { dayOrders, cheetahOrders, branchById, zoneOf } = props;
-  const [mobileDay, setMobileDay] = useState<DayCode | 'cheetah' | 'all'>('all');
+  const [mobileDay, setMobileDay] = useState<DayCode | 'cheetah' | 'all' | 'merch'>('all');
   const [dragId, setDragId] = useState<string | null>(null);
   const drop = (e: React.DragEvent, day: DayCode | null) => { e.preventDefault(); if (dragId) props.onMove(dragId,day); setDragId(null); };
   const zoneRank = (o: WeeklyOrder) => ZONES.findIndex((z) => z.id === zoneOf(o));
@@ -6403,7 +6429,23 @@ function WeekTable(props: {
     }),
     { key: 'cheetah', day: null as DayCode | null, orders: sortStops(cheetahOrders), items: sortStops(cheetahOrders) as Item[] },
   ];
-  const visibleCols = mobileDay === "all" ? cols : cols.filter(c=>c.key===mobileDay);
+  const visibleCols = mobileDay === "all" || mobileDay === "merch" ? cols : cols.filter(c=>c.key===mobileDay);
+  // the merchandisers' week: for each one, the days and the branches he goes to (orders marked סדרן)
+  const merchWeek = merchBoard(
+    dayOrders
+      .filter((o) => o.merch ?? Boolean(branchById.get(o.branchId)?.needsMerchandiser))
+      .map((o) => ({
+        id: o.id,
+        day: o.day,
+        branchName: o.branchName,
+        city: o.city,
+        pallets: o.pallets,
+        done: o.delivered || o.status === 'done',
+        contractor: truckOf(o) !== 'main',
+        merch: merchOfOrder(o, zoneOf(o)),
+      })),
+    DAYS_LIST
+  );
   const rows = Math.max(1, ...visibleCols.map((c) => c.items.length));
   const alerts = cols.flatMap(c => { if (!c.day) return []; const pending = c.orders.filter(o=>!o.delivered&&!o.status); const main = palletsOf(pending.filter(o=>truckOf(o)==='main')); const contractor = palletsOf(pending.filter(o=>truckOf(o)==='contractor')); const van = palletsOf(pending.filter(o=>truckOf(o)==='van')); const messages:string[]=[]; if(van>10) messages.push(`${DAY_SHORT_LABELS[c.day]}: מסחרי ${van}/10 משטחים — נדרש שינוי שיבוץ`); if(main>10) messages.push(`${DAY_SHORT_LABELS[c.day]}: ראשית ${main}/10 משטחים — ${props.contractorOn(c.day) ? 'בדוק העברה לקבלן או ליום אחר' : 'שקול להזמין קבלן או לשנות יום'}`); if(contractor>10) messages.push(`${DAY_SHORT_LABELS[c.day]}: קבלן ${contractor}/10 משטחים — נדרש שינוי שיבוץ`); if(contractor>0&&!props.contractorOn(c.day)) messages.push(`${DAY_SHORT_LABELS[c.day]}: קיימות הזמנות לקבלן ללא משאית פעילה`); return messages; });
   const missingAddress = [...dayOrders,...cheetahOrders].filter(o=>!o.delivered&&!o.status&&!branchById.get(o.branchId)?.address?.trim()).length;
@@ -6436,7 +6478,7 @@ function WeekTable(props: {
             {o.hasReturns && <i title="החזרות">🔄</i>}
             {o.photo && <i title="יש תמונת משטח">📸</i>}
           </span>
-          <span className="tt-board-notes">{[b?.note, o.orderNote, b?.requiresEuroPallet && !cheetah ? "יורו בלבד" : "", isMerch && !cheetah ? "נדרש סדרן" : "", o.returnsNote].filter(Boolean).filter((v, i, all) => all.indexOf(v) === i).join(" · ")}</span>
+          <span className="tt-board-notes">{[b?.note, o.orderNote, b?.requiresEuroPallet && !cheetah ? "יורו בלבד" : "", isMerch && !cheetah ? `סדרן: ${merchOfOrder(o, zoneOf(o))}` : "", o.returnsNote].filter(Boolean).filter((v, i, all) => all.indexOf(v) === i).join(" · ")}</span>
         </button>
       </td>
     );
@@ -6445,8 +6487,33 @@ function WeekTable(props: {
   return (
     <div className="card tt-card">
       {(alerts.length > 0 || missingAddress > 0) && <aside className="tt-board-alerts" role="status"><strong>בדיקות לפני יציאה</strong>{alerts.map(msg=><div key={msg}>{msg}</div>)}{missingAddress>0 && <div>{missingAddress} הזמנות ללא כתובת מלאה — יש להשלים לפני תכנון המסלול</div>}</aside>}
-      <div className="tt-day-picker" aria-label="בחירת יום לתצוגה">{[{key:"all",label:"כל השבוע"},...DAYS_LIST.map(d=>({key:d,label:DAY_SHORT_LABELS[d]})),{key:"cheetah",label:"צ׳יטה"}].map(d=><button key={d.key} type="button" aria-pressed={mobileDay===d.key} onClick={()=>setMobileDay(d.key as DayCode | "cheetah" | "all")}>{d.label}</button>)}</div>
-      <div className={`tt-board-scroll ${mobileDay !== "all" ? "tt-single-day" : ""}`}><table className="tt tt-board" dir="rtl">
+      <div className="tt-day-picker" aria-label="בחירת יום לתצוגה">{[{key:"all",label:"כל השבוע"},...DAYS_LIST.map(d=>({key:d,label:DAY_SHORT_LABELS[d]})),{key:"cheetah",label:"צ׳יטה"},{key:"merch",label:"👷 סדרנים"}].map(d=><button key={d.key} type="button" aria-pressed={mobileDay===d.key} onClick={()=>setMobileDay(d.key as DayCode | "cheetah" | "all" | "merch")}>{d.label}</button>)}</div>
+      {mobileDay === "merch" && (
+        <div className="mb-board">
+          {merchWeek.map((m) => (
+            <section key={m.name} className="mb-person">
+              <h3>👷 {m.name} <small>{m.count ? `${m.days.length} ימים · ${m.count} סניפים` : 'אין שיבוץ השבוע'}</small></h3>
+              {m.days.map((d) => (
+                <div key={d.day} className="mb-day">
+                  <b className="mb-day-name">יום {DAY_SHORT_LABELS[d.day as DayCode]}</b>
+                  <ul>
+                    {d.stops.map((s) => (
+                      <li key={s.id} className={s.done ? 'mb-done' : ''}>
+                        <button type="button" onClick={() => props.onOpen(s.id)}>
+                          <span>{s.branchName}</span>
+                          <small>{s.city} · {s.pallets} מש׳{s.contractor ? ' · 🚛 קבלן' : ''}{s.done ? ' · ✔ סופק' : ''}</small>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </section>
+          ))}
+          <p className="mb-hint">רק הזמנות שמסומן בהן 👷 סדרן. צפון הולך לאליה, מרכז ודרום לנתי; אפשר להחליף בכרטיס ההזמנה.</p>
+        </div>
+      )}
+      <div className={`tt-board-scroll ${mobileDay !== "all" ? "tt-single-day" : ""}`} hidden={mobileDay === "merch"}><table className="tt tt-board" dir="rtl">
         <thead>
           <tr>
             <th scope="col" className="tt-board-index">מס׳</th>

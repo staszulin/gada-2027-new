@@ -82,3 +82,11 @@ export function delayText(minutes: number): string {
 export function delayMessage(branchName: string, minutes: number, eta: string): string {
   return `שלום, כאן הנהג של המשלוח ל${branchName}. אנחנו מתעכבים ב${delayText(minutes)}, ונגיע בערך ב-${eta}. סליחה על העיכוב ותודה על הסבלנות.`;
 }
+
+/** The sales agent saved on the branch card, or null when no valid phone is saved (then no button shows). */
+export function agentContact(b: { agentName?: string; agentPhone?: string }): { name: string; phone: string; display: string } | null {
+  const raw = (b.agentPhone || '').trim();
+  const phone = raw ? localPhone(raw) : null;
+  if (!phone) return null;
+  return { name: (b.agentName || '').trim(), phone, display: raw };
+}

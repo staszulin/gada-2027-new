@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parsePhones, branchPhones, localPhone, telUrl, whatsappUrl, etaIL, delayMessage} from '../src/driverLinks.ts';
+import {parsePhones, branchPhones, localPhone, telUrl, whatsappUrl, etaIL, delayMessage, agentContact} from '../src/driverLinks.ts';
 test('reads Israeli numbers in every usual form',()=>{
  assert.equal(localPhone('04-6324829'),'046324829');
  assert.equal(localPhone('050 974 3318'),'0509743318');
@@ -27,4 +27,11 @@ test('links only open the dialer or WhatsApp with the message ready',()=>{
 test('delay message names the branch and the new time in Israel',()=>{
  assert.equal(etaIL(30,new Date('2026-12-17T06:00:00Z')),'08:30');
  assert.equal(delayMessage('מקס סטוק צפת',60,'09:15'),'שלום, כאן הנהג של המשלוח למקס סטוק צפת. אנחנו מתעכבים בכשעה, ונגיע בערך ב-09:15. סליחה על העיכוב ותודה על הסבלנות.');
+});
+test('agent button only when a valid agent phone is saved',()=>{
+ assert.deepEqual(agentContact({agentName:' אריאל ',agentPhone:'050-1234567'}),{name:'אריאל',phone:'0501234567',display:'050-1234567'});
+ assert.deepEqual(agentContact({agentPhone:'+972 52 7654321'}),{name:'',phone:'0527654321',display:'+972 52 7654321'});
+ assert.equal(agentContact({agentName:'אריאל',agentPhone:''}),null);
+ assert.equal(agentContact({agentName:'אריאל',agentPhone:'123'}),null);
+ assert.equal(agentContact({}),null);
 });

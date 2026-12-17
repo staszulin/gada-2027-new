@@ -1,16 +1,21 @@
 import { useState } from 'react';
-import { branchPhones, delayMessage, etaIL, telUrl, whatsappUrl } from './driverLinks';
+import { agentContact, branchPhones, delayMessage, etaIL, telUrl, whatsappUrl } from './driverLinks';
 
 const DELAYS = [30, 45, 60, 90];
 
 // Driver screen, one stop not yet marked: call the branch and a ready WhatsApp "we're late" message.
 // Opens the dialer or WhatsApp only; the driver presses Send. Reads the branch's phone field and any
 // number written in its notes; changes nothing.
-export default function DriverContactRow({ branch }: { branch: { name: string; phone?: string; note?: string } }) {
+export default function DriverContactRow({
+  branch,
+}: {
+  branch: { name: string; phone?: string; note?: string; agentName?: string; agentPhone?: string };
+}) {
   const [open, setOpen] = useState(false);
   const [minutes, setMinutes] = useState(30);
   const phones = branchPhones(branch);
   const merch = phones.filter((p) => p.merchandiser);
+  const agent = agentContact(branch);
   const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
   const text = open ? delayMessage(branch.name, minutes, etaIL(minutes)) : '';
   const linkProps = mobile ? {} : { target: '_blank', rel: 'noreferrer' };
@@ -22,6 +27,11 @@ export default function DriverContactRow({ branch }: { branch: { name: string; p
             📞 {p.label || 'התקשר'} <span dir="ltr">{p.display}</span>
           </a>
         ))}
+        {agent && (
+          <a className="btn btn-xs drv-call drv-agent" href={telUrl(agent.phone)}>
+            📞 חייג לסוכן{agent.name ? ` ${agent.name}` : ''}
+          </a>
+        )}
         <button type="button" className={`btn btn-xs drv-late ${open ? 'on' : ''}`} onClick={() => setOpen(!open)}>
           ⏱ מתעכב
         </button>

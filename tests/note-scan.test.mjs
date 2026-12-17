@@ -41,3 +41,7 @@ test('a short street with the city is not enough without the chain', () => {
   // "הרצל" is the street of סיטי מרקט פתח תקווה; on its own it could be any shop on that street
   assert.deepEqual(findBranchesInText('חברה בע"מ הרצל 10 פתח תקווה', branches, aliases), []);
 });
+test('the nickname "מקס פולג" finds מקס סטוק נתניה even without its street', () => {
+  const found = findBranchesInText('לכבוד: מקס פולג 2018 בע"מ נתניה', branches, { 'b-012': ['מקס פולג'] });
+  assert.equal(found[0]?.branch.id, 'b-012');
+});

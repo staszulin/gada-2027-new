@@ -69,12 +69,18 @@ export function findBranchesInText<B extends ScanBranch>(
     const ownWords = b.name.split(/[\s\-–,()]+/).map(flatHe).filter((w) => w.length >= 3 && !skip.has(w) && ![...skip].some((s) => s.includes(w)));
     // a full name that is only chain + city tells little more than those two did
     if (has(flatHe(b.name))) score += ownWords.length ? 6 : 1;
-    if ((aliases[b.id] || []).some((a) => has(flatHe(a)))) score += 5;
+    const aliasHit = (aliases[b.id] || []).some((a) => has(flatHe(a)));
+    if (aliasHit) score += 5;
     ownWords.forEach((w) => { if (has(w)) score += 2; });
-    const street = (b.address || '').split(/[,\d]/)[0].trim();
-    if (street.length >= 3 && has(flatHe(street))) score += 3;
-    // a branch needs its chain or its own name, and its city or its own words, to count
-    if (score >= 5 && (chainHit || has(flatHe(b.name)))) scored.push({ branch: b, score });
+    // the street, without a leading "רחוב" or "רח'" that notes leave out
+    const street = (b.address || '').split(/[,\d]/)[0].trim().replace(/^(רחוב|רח['׳]|שדרות|שד['׳])\s*/, '');
+    const streetHit = street.length >= 3 && has(flatHe(street));
+    if (streetHit) score += 3;
+    // a branch needs its chain or its own name to count, or else its street or nickname together with its city:
+    // real notes often name the franchise company ("מקס פולג 2018 בע"מ") and not the chain.
+    // a short street ("יפו", "הרצל") could turn up by chance among the items, so it is not enough on its own
+    const streetAndCity = streetHit && cityHit && flatHe(street).length >= 5;
+    if (score >= 5 && (chainHit || has(flatHe(b.name)) || streetAndCity || (aliasHit && cityHit))) scored.push({ branch: b, score });
   }
   return scored.sort((a, b) => b.score - a.score || a.branch.name.length - b.branch.name.length).slice(0, limit);
 }
@@ -118,4 +124,32 @@ export async function readNotePhoto(file: Blob): Promise<string> {
   const [worker, img] = await Promise.all([getWorker(), shrink(file)]);
   const res = await worker.recognize(img);
   return res.data.text || '';
+}
+
+/**
+ * The customer's name as the note writes it, from the "לכבוד" block: for example "מקס פולג" from
+ * "מקס פולג 2018 בע"מ ניר אטיאס". Cut at the first number or "בע"מ"; empty when nothing clear is found.
+ */
+export function noteCustomerName(text: string): string {
+  const lines = text.split(/\r?\n/);
+  const at = lines.findIndex((l) => l.includes('לכבוד'));
+  if (at < 0) return '';
+  const candidates = [lines[at].replace(/^.*?לכבוד\s*:?/, ''), lines[at + 1] || '', lines[at + 2] || ''];
+  for (const raw of candidates) {
+    const cut = raw
+      .replace(/סוכן.*$/, '')
+      .split(/\d|בע["'״׳]?מ/)[0]
+      .replace(/[^\u05D0-\u05EA\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const words = cut.split(' ').filter((w) => w.length >= 2);
+    if (words.length && cut.length >= 3) return words.slice(0, 4).join(' ');
+  }
+  return '';
+}
+
+/** True when the branch's name or one of its nicknames already holds this name, so there is nothing to save. */
+export function nameKnown(name: string, branchName: string, aliases: string[] = []): boolean {
+  const f = flatHe(name);
+  return !f || [branchName, ...aliases].some((a) => { const k = flatHe(a); return k.includes(f) || (k.length >= 3 && f.includes(k)); });
 }

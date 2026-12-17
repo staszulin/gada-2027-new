@@ -71,7 +71,7 @@ export function NotifyButton({
   onSent: () => void;
 }) {
   const c = branchContact(branch);
-  if (!c) return <small className="notify-none">אין טלפון נייד של איש קשר. אפשר להוסיף בעריכת הסניף.</small>;
+  if (!c) return <small className="notify-none">אין נייד לאיש קשר. אפשר להוסיף בעריכת הסניף.</small>;
   const who = c.fromBranchPhone ? 'לטלפון הסניף' : `ל${c.role}${c.name ? ` ${c.name}` : ''}`;
   const extra = mobileUA() ? {} : { target: '_blank', rel: 'noreferrer' };
   return (

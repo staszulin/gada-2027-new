@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { findBranchesInText, nameKnown, noteCustomerName, readNotePhoto, type ScanBranch, type ScanMatch } from './noteScan';
+import { branchesInCityOf, findBranchesInText, nameKnown, noteCustomerName, readNotePhoto, type ScanBranch, type ScanMatch } from './noteScan';
 
 type Props<B extends ScanBranch> = {
   branches: B[];
@@ -50,8 +50,14 @@ export default function NoteScan<B extends ScanBranch>({ branches, aliases, mode
       setText(read);
       if (mode === 'order') {
         const found = findBranchesInText(read, branches, aliases);
-        setMatches(found);
-        setMsg(found.length ? 'זה מה שקראתי מהתעודה. לחיצה על הסניף הנכון מכניסה אותו ללוח:' : 'לא זיהיתי סניף בצילום. נסה צילום חד וישר של הראש של התעודה, או הקלד רשת ועיר.');
+        if (found.length) {
+          setMatches(found);
+          setMsg('זה מה שקראתי מהתעודה. לחיצה על הסניף הנכון מכניסה אותו ללוח:');
+          return;
+        }
+        const inCity = branchesInCityOf(read, branches);
+        setMatches(inCity.map((b) => ({ branch: b, score: 0 })));
+        setMsg(inCity.length ? 'לא זיהיתי את הרשת, אבל קראתי את העיר. איזה סניף?' : 'לא זיהיתי סניף בצילום. נסה צילום חד וישר של הראש של התעודה, או הקלד רשת ועיר.');
         return;
       }
       const onLine = findBranchesInText(read, branches.filter((b) => lineIds?.has(b.id)), aliases);
@@ -70,11 +76,14 @@ export default function NoteScan<B extends ScanBranch>({ branches, aliases, mode
         return;
       }
       const elsewhere = findBranchesInText(read, branches, aliases);
-      setMsg(
-        elsewhere.length
-          ? `⚠️ ${elsewhere[0].branch.name} לא בקו הזה. לא סימנתי כלום.`
-          : 'לא זיהיתי סניף בצילום. נסה צילום חד וישר, או סמן ביד ברשימה.'
-      );
+      if (elsewhere.length) {
+        setMsg(`⚠️ ${elsewhere[0].branch.name} לא בקו הזה. לא סימנתי כלום.`);
+        return;
+      }
+      // only the city was read: offer this line's branches in that city, he taps to mark
+      const inCity = branchesInCityOf(read, branches.filter((b) => lineIds?.has(b.id)));
+      setMatches(inCity.map((b) => ({ branch: b, score: 0 })));
+      setMsg(inCity.length ? 'לא זיהיתי את הרשת, אבל קראתי את העיר. לחיצה על הסניף הנכון מסמנת אותו כנטען:' : 'לא זיהיתי סניף בצילום. נסה צילום חד וישר, או סמן ביד ברשימה.');
     } catch {
       setMsg('הקריאה נכשלה. בשימוש הראשון צריך אינטרנט כדי להוריד את קורא העברית. נסה שוב.');
     } finally {

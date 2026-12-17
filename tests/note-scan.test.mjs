@@ -55,3 +55,24 @@ test('the customer name is taken from the "לכבוד" block of a real note', as
   assert.equal(nameKnown('מקס פולג', 'מקס סטוק נתניה'), false);
   assert.equal(nameKnown('מקס סטוק נתניה', 'מקס סטוק נתניה'), true);
 });
+test('a real note that writes the chain in English ("BOOM קרית גת") finds בום קרית גת', () => {
+  // as read on a real phone photo with Hebrew and English
+  const t = 'טלפון:\nחשבונית מס\n855 \u200fלכבוד: ל.משלם:\u200e ,\n2\n\u200fקרית גת\u200e BOOM ww\np Ke';
+  const found = findBranchesInText(t, branches).map((m) => m.branch.name);
+  assert.ok(found.length >= 1);
+  assert.ok(found.every((n) => n.startsWith('בום')), found.join(','));
+});
+test('when only the city is read, that city\'s branches are offered', async () => {
+  const { branchesInCityOf } = await import('../src/noteScan.ts');
+  // the same note read in Hebrew only: "BOOM" came out as letters that mean nothing
+  const t = '/ חשבונית מס\n, לכבוד: ל.משלם: ₪55\n2\n277 חוססם קרית גת';
+  assert.deepEqual(findBranchesInText(t, branches), []);
+  const inCity = branchesInCityOf(t, branches).map((b) => b.name);
+  assert.ok(inCity.includes('בום קרית גת'));
+  assert.ok(inCity.every((n) => /גת/.test(n)), inCity.join(','));
+  assert.deepEqual(branchesInCityOf('תעודת משלוח בלי עיר', branches), []);
+});
+test('the payer account "ל.משלם: 855" is not taken as the customer name', async () => {
+  const { noteCustomerName } = await import('../src/noteScan.ts');
+  assert.equal(noteCustomerName('לכבוד: ל.משלם: 855\nBOOM קרית גת'), 'קרית גת');
+});

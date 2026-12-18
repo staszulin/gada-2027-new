@@ -38,6 +38,8 @@ export type Branch = {
   needsMerchandiser: boolean;
   hasReturns: boolean;
   returnsNote: string;
+  /** whether the branch has a return note (תעודת החזרה) for the returns; absent = not said */
+  returnDoc?: 'yes' | 'no';
   activeToday: boolean;
   delivered: boolean;
   addressSource?: string;
@@ -70,6 +72,8 @@ export type WeeklyOrder = {
   pallets: number;
   hasReturns: boolean;
   returnsNote: string;
+  // whether there is a return note (תעודת החזרה) for this order's returns; absent = not said
+  returnDoc?: 'yes' | 'no';
   orderNote: string;
   delivered: boolean;
   dueDate?: string;
@@ -109,6 +113,14 @@ type ParsedWaLine = {
   returnsNote: string;
   isNewBranch: boolean;
 };
+
+// return note (תעודת החזרה) on a returns mark: tap cycles not said -> יש -> אין -> יש
+function nextReturnDoc(v?: 'yes' | 'no'): 'yes' | 'no' {
+  return v === 'yes' ? 'no' : 'yes';
+}
+function returnDocLabel(v?: 'yes' | 'no'): string {
+  return v === 'yes' ? '📄 יש תעודת החזרה' : v === 'no' ? '📄 אין תעודת החזרה' : '📄 תעודת החזרה?';
+}
 
 const BRANCHES_STORAGE_KEY = 'gada_branches_live_v5';
 
@@ -280,6 +292,7 @@ function normalizeBranch(raw: Record<string, unknown>, idx: number): Branch {
     needsMerchandiser: Boolean(raw.needsMerchandiser),
     hasReturns: Boolean(raw.hasReturns),
     returnsNote: String(raw.returnsNote || ''),
+    ...(raw.returnDoc === 'yes' || raw.returnDoc === 'no' ? { returnDoc: raw.returnDoc } : {}),
     activeToday: Boolean(raw.activeToday),
     delivered: Boolean(raw.delivered),
     addressSource: String(raw.addressSource || ''),
@@ -1129,6 +1142,7 @@ function normalizeOrderRemote(r: Record<string, unknown>, i: number): WeeklyOrde
     failReason: r.failReason ? String(r.failReason) : undefined,
     statusAt: r.statusAt ? String(r.statusAt) : undefined,
     retTaken: r.retTaken === 'yes' || r.retTaken === 'no' ? r.retTaken : undefined,
+    returnDoc: r.returnDoc === 'yes' || r.returnDoc === 'no' ? r.returnDoc : undefined,
     loaded: r.loaded ? true : undefined,
     truck: r.truck === 'contractor' || r.truck === 'van' ? r.truck : undefined,
     merch: typeof r.merch === 'boolean' ? r.merch : undefined,
@@ -3090,7 +3104,26 @@ function MainApp() {
           : o
       )
     );
-    setBranches((prev) => prev.map((b) => (b.id === branchId ? { ...b, delivered: status === 'done' } : b)));
+    // once every stop of this run is marked, the returns the driver took are back at the warehouse:
+    // clear the returns mark of those branches (a "לא לקחתי" or a failed stop keeps it, so he is asked next time)
+    const routeDone = !!status && runStops.length > 0 && runStops.every((s) => s.branch.id === branchId || s.status !== 'open');
+    const clearRet = new Set(
+      routeDone
+        ? runStops
+            .filter((s) => (s.branch.id === branchId ? status === 'done' && retTaken === 'yes' : s.status === 'done' && s.retTaken === 'yes'))
+            .map((s) => s.branch.id)
+        : []
+    );
+    setBranches((prev) =>
+      prev.map((b) => {
+        let nb = b.id === branchId ? { ...b, delivered: status === 'done' } : b;
+        if (clearRet.has(b.id) && (nb.hasReturns || nb.returnsNote || nb.returnDoc)) {
+          nb = { ...nb, hasReturns: false, returnsNote: '' };
+          delete nb.returnDoc;
+        }
+        return nb;
+      })
+    );
     setFailPickId(null);
     setRetAskId(null);
   }
@@ -3643,6 +3676,7 @@ function MainApp() {
           hasReturns: st.orders.some((o) => o.hasReturns) || st.branch.hasReturns,
           returnsNote: st.orders.find((o) => o.hasReturns && o.returnsNote)?.returnsNote || (st.branch.hasReturns ? st.branch.returnsNote : '') || '',
           retTaken: st.orders.find((o) => o.retTaken)?.retTaken,
+          returnDoc: st.orders.find((o) => o.hasReturns && o.returnDoc)?.returnDoc || (st.branch.hasReturns ? st.branch.returnDoc : undefined),
         };
       });
   }, [stopsWithEta, dayOrders, selectedDay, selectedTruck]);
@@ -4012,6 +4046,15 @@ function MainApp() {
                     <button type="button" className={`chip ${o.hasReturns ? 'on' : ''}`} aria-pressed={o.hasReturns} onClick={() => patchOrder(o.id, { hasReturns: !o.hasReturns })}>
                       🔄 החזרות
                     </button>
+                    {o.hasReturns && (
+                      <button
+                        type="button"
+                        className={`chip ${o.returnDoc ? 'on' : ''}`}
+                        onClick={() => patchOrder(o.id, { returnDoc: nextReturnDoc(o.returnDoc) })}
+                      >
+                        {returnDocLabel(o.returnDoc)}
+                      </button>
+                    )}
                   </div>
                 )}
 
@@ -4307,6 +4350,28 @@ function MainApp() {
                     placeholder="לדוגמה: 3 קרטונים פגומים + משטח ריק"
                   />
                 </label>
+              )}
+
+              {editingBranch.hasReturns && (
+                <div className="ret-doc-row">
+                  <span>📄 תעודת החזרה</span>
+                  {(['yes', 'no'] as const).map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      className={`pill ${editingBranch.returnDoc === v ? 'on' : ''}`}
+                      aria-pressed={editingBranch.returnDoc === v}
+                      onClick={() => {
+                        const next = { ...editingBranch };
+                        if (next.returnDoc === v) delete next.returnDoc;
+                        else next.returnDoc = v;
+                        setEditingBranch(next);
+                      }}
+                    >
+                      {v === 'yes' ? 'יש' : 'אין'}
+                    </button>
+                  ))}
+                </div>
               )}
 
               <div className="grid-2">
@@ -5352,8 +5417,10 @@ function MainApp() {
                               </div>
                               <textarea className="se-note" placeholder="הוספת הערות" value={b.note} onChange={(e) => patchBranch(b.id, { note: e.target.value })} />
                             </div>
-                            {b.hasReturns && b.returnsNote && (
-                              <div className="returns-box">🔄 <b>החזרות:</b> {b.returnsNote}</div>
+                            {b.hasReturns && (b.returnsNote || b.returnDoc) && (
+                              <div className="returns-box">
+                                🔄 <b>החזרות:</b> {[b.returnsNote, b.returnDoc ? returnDocLabel(b.returnDoc) : ''].filter(Boolean).join(' • ')}
+                              </div>
                             )}
                             <div className="stop-actions">
                               <a className="btn btn-gold btn-sm" href={buildWazeLinkForBranch(b)} target="_blank" rel="noreferrer">Waze</a>
@@ -5361,6 +5428,11 @@ function MainApp() {
                               <button type="button" className={`btn btn-sm ${b.hasReturns ? 'btn-returns' : ''}`} onClick={() => toggleBranchFlag(b.id, 'hasReturns')}>
                                 {b.hasReturns ? '🔄 החזרות: כן' : '+ החזרות'}
                               </button>
+                              {b.hasReturns && (
+                                <button type="button" className={`btn btn-sm ${b.returnDoc ? 'btn-returns' : ''}`} onClick={() => patchBranch(b.id, { returnDoc: nextReturnDoc(b.returnDoc) })}>
+                                  {returnDocLabel(b.returnDoc)}
+                                </button>
+                              )}
                               <button type="button" className="btn btn-sm" onClick={() => { setIsAddingNew(false); setEditingBranch(b); }}>
                                 ✏️ ערוך
                               </button>
@@ -5642,7 +5714,7 @@ function MainApp() {
                           <small>
                             {st.branch.city} • מסופק בעצירה A{st.num}
                             {st.branch.requiresEuroPallet ? ' • 🚨 יורו בלבד' : ''}
-                            {st.hasReturns ? ' • 🔄 החזרות' : ''}
+                            {st.hasReturns ? ` • 🔄 החזרות${st.returnDoc ? ` (${returnDocLabel(st.returnDoc)})` : ''}` : ''}
                           </small>
                         </span>
                         <span className="load-pl">{st.pallets}<small>משטחים</small></span>
@@ -5731,7 +5803,7 @@ function MainApp() {
                               <div className="drv-chips">
                                 <span>{st.pallets} משטחים</span>
                                 {st.branch.requiresEuroPallet && <span className="warn">🚨 יורו בלבד</span>}
-                                {st.hasReturns && <span>🔄 החזרות</span>}
+                                {st.hasReturns && <span>🔄 החזרות{st.returnDoc ? ` • ${returnDocLabel(st.returnDoc)}` : ''}</span>}
                               </div>
                               {st.status === 'open' && (
                                 <a className="btn drv-nav" href={buildWazeLinkForBranch(st.branch)} target="_blank" rel="noreferrer">
@@ -5764,6 +5836,7 @@ function MainApp() {
                                 <div className="drv-ret-ask">
                                   <b>🔄 בסניף הזה יש החזרות. לקחת אותן?</b>
                                   {st.returnsNote && <small>{st.returnsNote}</small>}
+                                  {st.returnDoc && <small className="ret-doc">{returnDocLabel(st.returnDoc)}</small>}
                                   <div className="drv-actions">
                                     <button type="button" className="btn drv-ok" onClick={() => { setStopStatus(st.branch.id, 'done', '', 'yes'); setDrvOpenId(null); setDrvMore(false); }}>
                                       ✓ כן, לקחתי
@@ -6060,7 +6133,7 @@ function MainApp() {
                       {b.needsMerchandiser ? '👷 סדרן: כן' : 'סדרן: לא'}
                     </span>
                     {b.earlyDropoff && <span className="tag tag-early">🟢 בלי חתימה</span>}
-                    {b.hasReturns && <span className="tag tag-returns">🔄 יש החזרות</span>}
+                    {b.hasReturns && <span className="tag tag-returns">🔄 יש החזרות{b.returnDoc ? ` • ${returnDocLabel(b.returnDoc)}` : ''}</span>}
                     {!b.address.trim() && (
                       <a className="tag tag-end" href={addressSearchLink(b)} target="_blank" rel="noreferrer">
                         📍 חסרה כתובת — חפש
@@ -6096,6 +6169,15 @@ function MainApp() {
                     >
                       {b.hasReturns ? '🔄 החזרות: כן' : 'החזרות: לא'}
                     </button>
+                    {b.hasReturns && (
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${b.returnDoc ? 'btn-returns' : ''}`}
+                        onClick={() => patchBranch(b.id, { returnDoc: nextReturnDoc(b.returnDoc) })}
+                      >
+                        {returnDocLabel(b.returnDoc)}
+                      </button>
+                    )}
                     <button
                       type="button"
                       className={`btn btn-sm ${b.earlyDropoff ? 'btn-done' : ''}`}

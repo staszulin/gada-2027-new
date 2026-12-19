@@ -4265,7 +4265,7 @@ function MainApp() {
                   </select>
                 </label>
                 <label>
-                  האם הסניף צריך סדרן?
+                  סדרן קבוע לסניף
                   <select
                     value={editingBranch.needsMerchandiser ? merchOfOrder({}, zoneOfBranch(editingBranch), editingBranch.merchBy) : 'no'}
                     onChange={(e) => {
@@ -5996,7 +5996,7 @@ function MainApp() {
                 className={specialFilter === 'merchandiser' ? 'pill active' : 'pill'}
                 onClick={() => setSpecialFilter('merchandiser')}
               >
-                👷 צריך סדרן ({merchandiserCount})
+                👷 עם סדרן ({merchandiserCount})
               </button>
               <button
                 type="button"
@@ -6264,7 +6264,7 @@ function MainApp() {
           <div className="card">
             <h2>זיכרון חי וגיבוי נתונים</h2>
             <p>
-              כל ההגדרות שאתה מעדכן בסניפים (חובת משטח יורו, סדרן כן/לא, החזרות, השארה מוקדמת בלי
+              כל ההגדרות שאתה מעדכן בסניפים (חובת משטח יורו, סדרן אליה או נתי, החזרות, השארה מוקדמת בלי
               חתימה, כתובות וטלפונים) וכל ההזמנות בטבלת ראשון–חמישי נשמרים אוטומטית בזיכרון המכשיר.
             </p>
             <ul>

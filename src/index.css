@@ -650,3 +650,18 @@ input[type='time'] { text-align: right; }
 .ret-doc-row .pill { min-height: 36px; padding: 0 16px; cursor: pointer; }
 .ret-doc-row .pill.on { background: rgba(167,139,250,.25); border-color: rgba(167,139,250,.7); }
 .drv-ret-ask .ret-doc { font-weight: 600; }
+
+/* merchandisers' week (👷 סדרנים in the weekly board): per day, the branches marked סדרן */
+.tt-board-scroll[hidden]{display:none}
+.mb-board{display:grid;gap:12px;padding:4px 4px 8px}
+@media (min-width:760px){.mb-board{grid-template-columns:1fr 1fr}.mb-hint{grid-column:1/-1}}
+.mb-person{border:1px solid #cbd5e1;border-radius:12px;padding:10px 12px;background:rgba(21,94,117,.04)}
+.mb-person h3{margin:0 0 8px;font-size:20px;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.mb-person h3 small{font-size:14px;font-weight:400;color:#64748b}
+.mb-list{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.mb-list li button{width:100%;text-align:right;display:flex;flex-direction:column;gap:2px;border:1px solid #e2e8f0;border-radius:8px;background:transparent;color:inherit;padding:8px 10px;min-height:48px;font:inherit}
+.mb-list li button span{font-size:16px;font-weight:600}
+.mb-list li button small{color:#64748b;font-size:13px}
+.mb-list li.mb-done button{opacity:.55}
+.mb-hint{margin:0;color:#64748b;font-size:13px}
+@media print{.mb-board{display:none}}

@@ -8,7 +8,7 @@ import branchesData from './branches.json';
 import { evaluate, optimizeRoute, readyAt, type Leg, type LegFn } from './routeOptimizer';
 import { useRoadLegs } from './roadLegs';
 import { auditAddresses } from './addressAudit';
-import { fixHastokModiin, HASTOK_AZRIELI_ID, HASTOK_EINAV_ID } from './branchFixes';
+import { fixHastokModiin, HASTOK_AZRIELI_ID, HASTOK_EINAV_ID, mergeDuplicateBranches, moveOrdersOfMergedBranches, removeEmptyPlaceholders } from './branchFixes';
 import { isShortMapsLink, parseGpsPoint } from './gpsInput';
 import { localPhone } from './driverLinks';
 import { agentForBranch, badZonePhones, cleanZoneAgents, zoneAgentsKey, zoneAgentsObject, type ZoneAgents } from './zoneAgents';
@@ -1462,7 +1462,13 @@ function MainApp() {
   // one-time fix of saved data: runs again after the cloud list loads, and does nothing once fixed or edited by hand
   useEffect(() => {
     const fixed = fixHastokModiin(branches, HASTOK_MODIIN_DEFAULTS);
-    if (fixed) setBranches(fixed);
+    if (fixed) {
+      setBranches(fixed);
+      return;
+    }
+    // the same store saved twice: keep one record (see DUPLICATE_MERGES); orders follow below
+    const merged = mergeDuplicateBranches(branches);
+    if (merged) setBranches(merged.list);
   }, [branches]);
 
   const [weeklyOrders, setWeeklyOrders] = useState<WeeklyOrder[]>(() => {
@@ -1544,6 +1550,11 @@ function MainApp() {
 
   // one lookup instead of scanning all ~700 branches for every order on every screen update
   const branchById = useMemo(() => new Map(branches.map((b) => [b.id, b])), [branches]);
+  // orders of a duplicate record that was merged away now point at the record that was kept
+  useEffect(() => {
+    const moved = moveOrdersOfMergedBranches(weeklyOrders, branchById);
+    if (moved) setWeeklyOrders(moved);
+  }, [weeklyOrders, branchById]);
   const zoneOfOrder = useMemo(() => {
     const cache = new Map<string, ZoneId>();
     return (o: Pick<WeeklyOrder, 'branchId' | 'city'>): ZoneId => {
@@ -1647,6 +1658,13 @@ function MainApp() {
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('off');
   const [syncMsg, setSyncMsg] = useState<string>('');
   const [lastSyncOkAt, setLastSyncOkAt] = useState<number | null>(null);
+  // drop the old city-level records with no address (see EMPTY_PLACEHOLDERS); a branch with an open order stays.
+  // With the cloud on, wait for the first good sync, so orders from other phones are already here.
+  useEffect(() => {
+    if (syncCode && lastSyncOkAt === null) return;
+    const kept = removeEmptyPlaceholders(branches, weeklyOrders);
+    if (kept) setBranches(kept);
+  }, [branches, weeklyOrders, syncCode, lastSyncOkAt]);
   const [cloudBackups, setCloudBackups] = useState<string[] | null>(null);
   const [cloudBackupMsg, setCloudBackupMsg] = useState<string>('');
   const remoteB = useRef<Record<string, string>>({});

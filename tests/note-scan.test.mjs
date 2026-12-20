@@ -21,7 +21,9 @@ test('a nickname or street picks the right one of two branches in one city', () 
   assert.equal(top('תעודת משלוח מקס סטוק חיפה רוטשילד 16'), 'b-052');
 });
 test('another chain in the same city is not confused', () => {
-  assert.equal(top('לקוח: זול סטוק עפולה'), 'b-061');
+  // Akko has both a Zol Stock and a Max Stock (Zol Stock Afula was a placeholder with no store behind it)
+  assert.equal(top('לקוח: זול סטוק עכו'), 'b-039');
+  assert.equal(top('לקוח: מקס סטוק עכו'), 'b-040');
 });
 test('text with no chain gives nothing', () => {
   assert.deepEqual(findBranchesInText('תעודת משלוח עפולה כמות 3', branches, aliases), []);
@@ -68,7 +70,8 @@ test('when only the city is read, that city\'s branches are offered', async () =
   const t = '/ חשבונית מס\n, לכבוד: ל.משלם: ₪55\n2\n277 חוססם קרית גת';
   assert.deepEqual(findBranchesInText(t, branches), []);
   const inCity = branchesInCityOf(t, branches).map((b) => b.name);
-  assert.ok(inCity.includes('בום קרית גת'));
+  // the two Boom Kiryat Gat records were merged into the one spelled "קריית גת"
+  assert.ok(inCity.some((n) => flatHe(n) === flatHe('בום קרית גת')), inCity.join(','));
   assert.ok(inCity.every((n) => /גת/.test(n)), inCity.join(','));
   assert.deepEqual(branchesInCityOf('תעודת משלוח בלי עיר', branches), []);
 });

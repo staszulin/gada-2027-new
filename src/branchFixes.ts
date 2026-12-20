@@ -57,6 +57,15 @@ export const DUPLICATE_MERGES: DuplicateMerge[] = [
   { keep: 'b-358', drop: 'b-239', dropName: 'דן דיל יבנה', dropAddress: 'הנחשול 22, יבנה' },
   { keep: 'b-342', drop: 'b-283', dropName: 'מקס סטוק מיני מקס בני ברק', dropAddress: 'רבי עקיבא 14, מיני מקס בני ברק' },
   { keep: 'b-352', drop: 'b-291', dropName: 'ביג סטוק באר שבע קרית הממשלה', dropAddress: 'התקווה 4, באר שבע קרית הממשלה' },
+  // checked with Stas on 20 Dec 2026 (Zol Stock Baqa, Abu Nar 16 and 17, stays two branches)
+  { keep: 'b-366', drop: 'b-277', dropName: 'בום רמלה', dropAddress: 'משה אדרת 4, רמלה' },
+  { keep: 'b-144', drop: 'b-269', dropName: 'בום באר שבע עזריאלי', dropAddress: 'יצחק בן צבי 4 / 10, באר שבע' },
+  { keep: 'b-074', drop: 'b-289', dropName: 'מקס סטוק נצרת עילית', dropAddress: 'א.ת, נצרת עילית' },
+  { keep: 'b-553', drop: 'b-317', dropName: 'הסטוק קרית גת', dropAddress: 'א.ת קרית גת, קרית גת' },
+  { keep: 'b-533', drop: 'b-326', dropName: 'הסטוק קרית שמונה', dropAddress: 'א.ת קרית שמונה, קרית שמונה' },
+  { keep: 'b-517', drop: 'b-251', dropName: 'זול סטוק אור עקיבא', dropAddress: 'ההדס 22, אור עקיבא' },
+  { keep: 'b-334', drop: 'b-280', dropName: 'מקס סטוק אור עקיבא', dropAddress: 'ההדס 22, אור עקיבא' },
+  { keep: 'b-537', drop: 'b-304', dropName: 'הסטוק בת ים', dropAddress: 'העצמאות 67, בת ים' },
 ];
 
 type MergeBranch = {
